@@ -1086,8 +1086,8 @@ copy; results claim only daemon-local filesystem access to untrusted bytes, neve
 or permission to execute content. The [composition validation record](TESTING.md#agent-experience-composition-validation)
 records complete C6 and locked release build passes for the historical cloud baseline at
 `e7575f2636480b35fa1da75134e337fadb9a4a00`. Current [local regressions](TESTING.md#relay-002-local-bot-api-downloads)
-define synthetic retrieval coverage on both MCP revisions and await FINALIZE. The
-[2026-11-01 HOST record](MEASUREMENTS.md#agent-experience-host-acceptance) covers one
+define synthetic retrieval coverage on both MCP revisions. The [interaction acceptance record](TESTING.md#interaction-rules-acceptance)
+records the executed integration baseline. The [2026-11-01 HOST record](MEASUREMENTS.md#agent-experience-host-acceptance) covers one
 authorized same-host 44-byte cloud round trip under the original deployment conditions.
 
 ## Current agent guidance

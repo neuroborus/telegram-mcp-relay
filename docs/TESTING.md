@@ -299,34 +299,34 @@ matched the returned device and inode.
 
 ### RELAY-001 download reservation accounting
 
-The deterministic regression feeds the reported 20,004,864-byte ext4 allocation into the
-writer's allocation check. It exceeds the old 20,000,768-byte ceiling and fits the revised
-metadata-inclusive reservation. The storage tests cover an allocation above the revised ceiling,
-exact logical quota with `max_total_bytes == max_file_bytes`, completed payload accounting,
-disk headroom including pending reservations, inode and file-count limits, and concurrency.
-Pure sizing cases cover gigabyte-scale values and overflow without creating large files.
-The [interaction acceptance record](#interaction-rules-acceptance) records the passing
-full workspace suite. After DONE and workspace release, the supervising operator owns the
-pending HOST MCP attachment download on ext4 under conditions that reproduced the old
-accounting failure.
+The [download store tests](../src/services/downloads/tests.rs) feed the reported
+20,004,864-byte ext4 allocation into the writer's allocation check. It exceeds the old
+20,000,768-byte ceiling and fits the revised metadata-inclusive reservation. The storage tests
+cover an allocation above the revised ceiling, exact logical quota with
+`max_total_bytes == max_file_bytes`, completed payload accounting, disk headroom including
+pending reservations, inode and file-count limits, and concurrency. The synthetic calculation
+requires no ext4 mount. The [interaction acceptance record](#interaction-rules-acceptance)
+records the passing full workspace suite. The [pending HOST trial](MEASUREMENTS.md#pending-relay-host-acceptance-trials)
+requires a real allocation sample above the old ceiling from the same ext4 inode that MCP returns.
 
 ### RELAY-002 local Bot API downloads
 
-Synthetic fixtures cover path confinement, root replacement, rejection of special files,
-size mismatches, a sparse file above 1 GiB and bounded copy chunks. A controlled peer completes
-the original getFile response after the normal request timeout and tests that a stalled response
-closes at the transfer deadline without a retry. Owned-store tests
-cover partial-copy cancellation and expiry, admission held through blocking source I/O,
-reservation sizing and v10-to-v11 migration with populated ownership records at the SQLite
-page cap. Configuration and guidance tests cover backend-specific ceilings and the effective
-download limit. Retention tests exercise local-sized accounting without a large allocation.
-The attachment MCP fixture exercises local retrieval on both protocol revisions without
-Telegram credentials. It rejects a file that exceeds the retained reservation even when
-getFile supplies no size. The [interaction acceptance record](#interaction-rules-acceptance)
-records C1–C6 for the integrated result. After DONE and workspace release, the supervising
-operator owns the pending HOST transfer of an incoming gigabyte-scale file through MCP and an
-authorized live local Bot API. Record the streamed size and memory use separately from the
-synthetic results.
+The [local adapter fixtures](../src/clients/telegram/download/tests.rs) cover path confinement,
+root replacement, rejection of special files and size mismatches. The sparse file above 1 GiB
+is rejected before copying. The bounded-chunk case copies 3 MiB plus 17 bytes. A controlled peer
+completes the original getFile response after the normal request timeout and checks that a
+stalled response closes at the transfer deadline without retry. Owned-store tests cover
+partial-copy cancellation and expiry and hold admission through blocking source I/O.
+[Database tests](../src/repositories.rs) exercise local-sized reservation, completion and
+retirement without allocating a large file, and cover the v10 download migration at the page
+cap. Configuration and guidance tests cover backend-specific ceilings and effective limits.
+The [attachment MCP fixture](../src/routes/attachments.rs) retrieves one byte from the approved
+local root on both protocol revisions without Telegram credentials. It rejects a file larger
+than its retained reservation when getFile omits the size. The
+[interaction acceptance record](#interaction-rules-acceptance) records C1–C6 for the integrated
+result. The [pending HOST trial](MEASUREMENTS.md#pending-relay-host-acceptance-trials) requires
+an authorized live local Bot API transfer through MCP of at least 1 GiB with integrity, Relay
+peak RSS, separate upstream and private storage measurements, and ownership and cleanup evidence.
 
 ## Authorized attachment tool regressions
 
@@ -429,8 +429,8 @@ FINALIZE evidence and do not establish live client or Telegram behavior.
 | Executed RELAY-001–007 integration | Run `1e2601a4-8210-41b3-a961-ab53a6d08e6e` reached DONE at revision 229 for `e3c7fab523fd2c485cb842e16ecec388438698f4`, with accepted FINALIZE at revision 201 and reviewer confirmation at revision 210 bound to finalized/reviewed fingerprint `d0232e890221`. The accepted FINALIZE covers C1–C3 for repository, whitespace and formatting and C4–C6 for Clippy, rustdoc and the full locked workspace suite through the Runner-trusted aliases. The suite exercises both MCP protocol revisions against the synthetic peer. The release commands have separate operator results above. |
 | Executed processing-start reaction revision | Run `f9f4a219-84e5-44d4-9abe-e042b3454d4e` reached DONE at public revision 383 with one implementation commit, `51231f929c4d5575b748470fe592dcf5fabb12a8`. Its successful FINALIZE at revision 339 and independent reviewer confirmation at revision 348 accepted the synthetic reaction-default, threaded-text and version 7 guidance cases. This is synthetic Runner evidence; no live Telegram trial belongs to this revision. |
 | Executed locked release builds at `51231f9` | After that commit, `cargo build --locked --release --bin telegram-mcp-relay` and `cargo build --locked --release --example resource_probe` both passed in the supervising shell. These separate shell builds are not Runner receipts or C11/C12 results. |
-| Current synthetic coverage | The [daemon composition test](../src/app/tests/extended.rs) uses both protocol revisions without fetching guidance. It exercises display repair under the same identity, effect-free Markdown rejection and explicit plain recovery, formatted file approval, timeout and late inbox recovery, known-ID catch-up, stale-token rejection, one start acknowledgment per reply, token-free resource reads of started replies and explicit completion. [After-send wait cases](#after-send-wait-regressions) cover on-time file approval and recovery after post-send wait admission failure. The [ext4 accounting regression](#relay-001-download-reservation-accounting) models the extra allocation block deterministically. The RELAY-001–007 C6 result covers these cases with the threaded default at `e3c7fab`. The processing-start reaction row covers the 👀 default and explicit or configured threaded text at `51231f9`. |
-| Pending operator HOST acceptance | Download through MCP on ext4 under conditions that reproduced the old allocation rejection. Transfer an incoming gigabyte-scale file through MCP with an authorized live local Bot API and record bytes and memory use. Use a real agent to verify formatting, an on-time reply, late recovery, file approval, and the start acknowledgment (reaction by default) before longer work finishes. This trial is not required for the processing-start reaction revision. The supervising operator owns these trials after DONE and workspace release. |
+| Current synthetic coverage | The [daemon composition test](../src/app/tests/extended.rs) uses both protocol revisions without fetching guidance. It exercises display repair under the same identity, effect-free Markdown rejection and explicit plain recovery, formatted file approval, timeout and late inbox recovery, known-ID catch-up, stale-token rejection, one start acknowledgment per reply, token-free resource reads of started replies and explicit completion. [After-send wait cases](#after-send-wait-regressions) cover on-time file approval and recovery after post-send wait admission failure. The [ext4 accounting regression](#relay-001-download-reservation-accounting) models the extra allocation block deterministically. The RELAY-001–007 C6 result covers the integration with the threaded default at `e3c7fab`. The processing-start reaction row covers the 👀 default and explicit or configured threaded text at `51231f9`. |
+| Pending operator HOST acceptance | Follow the [three HOST trial procedures](MEASUREMENTS.md#pending-relay-host-acceptance-trials) after DONE and workspace release. Record a same-inode MCP download crossing the old ext4 ceiling, an authorized live local Bot API transfer of at least 1 GiB, and a named-client workflow showing rendering, a violation before guidance, an explicit wait, on-time and late replies, file approval, visible processing start, durable recovery and separate completion without resend. |
 
 The integration plan assigned C1–C3 and C11/C12 to Worker FINALIZE and C4–C6 to the
 selected Runner-trusted commands. The synthetic accounting case and the HOST ext4 download

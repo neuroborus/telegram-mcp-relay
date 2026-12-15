@@ -261,6 +261,214 @@ identity. Post-release contributor guidance/navigation and public evidence chang
 own documentation/skill checks and selected-mode review/confirmation before authorized commit
 and whole-task publication; they do not inherit checks from the completed product run.
 
+## Pending Relay HOST acceptance trials
+
+The supervising operator owns these trials after Runner reaches DONE and releases workspace
+ownership. Run the isolated RELAY-001 trial where supported. RELAY-002 and RELAY-005/006/007
+require scoped authorization for the test bot, chat, sender and live sends. Use separate test
+processes and state. Installation, migration of a deployed poller and changes to production
+configuration or storage are outside these trials.
+
+Save the date, Relay source commit, executable SHA-256 and build profile, toolchain, protocol
+revision, settings relevant to the trial, and result or exact blocker in the ignored task
+directory under `LOCAL_ARTIFACTS/`. Include the peer recipe or version for RELAY-001 and client
+and upstream versions for live trials. Publish sanitized outcomes here as separate dated HOST
+records. Omit credentials, private handles, absolute paths, Telegram identities and content.
+The operator reconciles the issue statuses against the actual results. The historical HOST
+records above and the [synthetic and Runner evidence](TESTING.md#interaction-rules-acceptance)
+retain their original scope.
+
+### RELAY-001 — ext4 reservation and MCP retrieval
+
+1. Use the locked release [resource probe](#library-linked-release-probe) and an existing ext4
+   mount that supports the [private store primitives](CONFIGURATION.md#private-download-storage).
+   As the user that will run the probe, create a fresh scratch directory on that mount with
+   trusted, symlink-free ancestors. Create the scratch directory and both `state` and `downloads`
+   subdirectories with mode `0700`. Verify the download root
+   with `findmnt -n -o FSTYPE --target "$download_root"` and record `ext4`. Record the allocation
+   unit with `stat -f -c %S -- "$download_root"` (`f_frsize`). Check room for the revised reservation,
+   configured `min_free_bytes`, SQLite and its journal, and a free inode. Use at most three
+   sequential attempts, up to three minutes per attempt. Keep one scratch tree and one owned
+   download at a time. Use the mount as found, without filler files or mount changes. Stop once
+   the acceptance condition is met.
+2. Use the following synthetic settings with paths under that attempt's scratch directory and
+   a free loopback MCP port. Omit all credential sources. Keep history and delegation off.
+
+   ```toml
+   [server]
+   listen = "127.0.0.1:8765"
+
+   [telegram]
+   bot_api = "cloud"
+   chat_id = -101
+   allowed_chat_ids = [-101]
+   allowed_user_ids = [7]
+   long_poll_timeout_seconds = 2
+
+   [storage]
+   path = "/private/scratch/state/relay.sqlite"
+
+   [downloads]
+   enabled = true
+   roots = ["/private/scratch/downloads"]
+   max_file_bytes = 20000000
+   max_total_bytes = 20000000
+   max_files = 1
+   concurrent = 1
+   timeout_seconds = 60
+   retention_seconds = 30
+   cleanup_interval_seconds = 1
+
+   [activity]
+   typing_enabled = false
+
+   [notifications]
+   notify_unconfirmed_processing = false
+   notify_unroutable = false
+   ```
+
+3. Use a separate, numeric-loopback HTTP peer based on the [attachment MCP fixture](../src/routes/attachments.rs)
+   and the [daemon attachment flow](../src/app/tests/extended.rs). Use the probe's `/botSynthetic/`
+   prefix for POST calls. Bound the peer to four connections, 8 KiB each for headers and JSON,
+   128 requests and the attempt deadline. Allow one outstanding `getUpdates` alongside the send
+   and download requests. Reject unexpected requests and never forward to Telegram. Replace the
+   `date` values below with current Unix seconds before serving them. The stock
+   [measurement mock](#bounded-loopback-telegram-mock)
+   covers the basic server shape. This recipe adds a routed incoming document and a gated GET.
+
+   | Request | Peer response or action |
+   | --- | --- |
+   | `getWebhookInfo` | `{"ok":true,"result":{"url":"","pending_update_count":0}}` |
+   | `sendMessage` for chat `-101` | `{"ok":true,"result":{"message_id":11,"chat":{"id":-101},"date":0}}` |
+   | `getUpdates` | Once the MCP driver confirms the send returned ID `11`, deliver the update below on an eligible poll. Redeliver that update if necessary until the offset is `2` or higher. Otherwise wait for the requested interval and return `{"ok":true,"result":[]}`. |
+   | `getFile` for `file_id` `trial-file` | `{"ok":true,"result":{"file_id":"trial-file","file_unique_id":"trial-stable","file_size":1,"file_path":"documents/trial.bin"}}` |
+   | `GET /file/botSynthetic/documents/trial.bin` | Signal the driver when the request arrives and hold the response for at most 10 seconds. On the driver's release, return HTTP 200 with `Content-Length: 1` and the single ASCII byte `7`. Close the connection if the gate expires. |
+
+   ```json
+   {"ok":true,"result":[{"update_id":1,"message":{"message_id":23,"date":0,"chat":{"id":-101},"from":{"id":7,"is_bot":false},"reply_to_message":{"message_id":11},"document":{"file_id":"trial-file","file_unique_id":"trial-stable"}}}]}
+   ```
+
+   Omit `file_size` from the incoming document so the logical reservation is 20,000,000 bytes.
+   The one-byte `getFile` size arrives after reservation and preallocation.
+4. Start the probe with the scratch config and peer address. Use either supported
+   [MCP HTTP flow](SETUP.md#connect-mcp-clients) against the probe. Fetch guidance, register a
+   synthetic session with title `Attachment trial` and directory label `relay`, and call
+   `telegram_send` once to establish the route. Wait for the peer to observe the confirming
+   poll offset. Read the returned inbox URI with `resources/read` and take the attachment handle
+   from that reply. Start `telegram_get_attachment` with the session key and handle.
+5. At the GET signal, before releasing the byte, stat the sole generated `relay-download-*.bin`
+   in the download root with `stat -c '%d %i %b' -- "$candidate"`. Record its device, inode and
+   `st_blocks × 512`. Read `reserved_bytes` and `disk_bytes` from the sole `download_records`
+   row in state `writing` through a read-only connection to the scratch database. For
+   `unit = max(f_frsize, 512)` and `blocks = ceil(20000000 / unit)`, the old
+   rounded ceiling is `blocks × unit` and the revised reservation is
+   `(blocks + ceil(blocks / 256) + 1) × unit`. At 4,096 bytes per unit these are 20,000,768
+   and 20,086,784 bytes. The GET arrives after the preallocation has been synced, checked
+   and linked, so sample before Relay truncates the file to the actual payload size.
+6. Release the GET and require successful MCP retrieval, one byte matching the payload and
+   an owned mode-0600 file under the private root. Match the MCP result's hexadecimal
+   `file_identity.device` and `file_identity.inode` to the sampled device and inode. A pass
+   requires `old rounded ceiling < sampled allocation ≤ revised reservation` and a successful
+   result for that same inode. Check retirement after expiry, drain the probe and peer, then
+   clean up only the attempt's scratch files. If the bounded attempts never exceed the old
+   ceiling, record the observed range and leave acceptance pending. Report any missing ext4
+   mount, unsupported primitive, capacity failure or incomplete observation as the actual
+   blocker. The [quota, headroom and concurrency regressions](TESTING.md#relay-001-download-reservation-accounting)
+   remain separate evidence.
+
+### RELAY-002 — live local Bot API download
+
+1. Supply an operator-managed loopback Bot API already serving a dedicated test bot in
+   `--local` mode, an authorized test chat and sender, and an isolated Relay daemon from the
+   accepted locked release. Protect credentials and use dedicated upstream storage, Relay
+   private download storage and SQLite. Give Relay read/traversal access to the upstream
+   directory and use a same-host MCP client that can read the returned private copy.
+   [Local upstream setup](SETUP.md#optional-local-bot-api-upstream)
+2. Generate one synthetic, nonsparse document of 1,073,741,824 bytes and compute its SHA-256
+   with a streaming reader such as `sha256sum`. Enable downloads on the private root. In local
+   mode set `max_file_bytes = 1073741824`, `max_total_bytes = 4294967296` and
+   `timeout_seconds = 3600`. For a larger test document, raise the configured caps within the
+   [backend limits](CONFIGURATION.md#private-download-storage).
+   Local Relay caps are 4 GiB per file and 64 GiB aggregate. The cloud caps are 20,000,000 bytes
+   per file and 1 GiB aggregate. Plan filesystem overhead, headroom and space for both copies,
+   including their combined demand if they share a filesystem. Telegram's local API documents
+   downloads without a size limit. The outbound Relay ceiling stays at 50,000,000 bytes in
+   either mode. Use the test sender's Telegram client for the large upload.
+3. Before the sender uploads, identify the Relay process by PID and start time and record its
+   idle Linux `VmHWM` in bytes. Record allocated-byte baselines for the upstream working root
+   and Relay download root separately (for example with `du -sx -B1` on each dedicated root).
+   Keep both roots under bounded sampling through MCP retrieval or its configured timeout,
+   including the getFile window when the upstream may materialize the file. Record the cadence,
+   elapsed time, sampled maxima and any gaps that could hide a storage peak.
+   [Process collectors](#bounded-collectors)
+4. Register a stable session and send one test message to create the route. Save its outbound
+   ID and arm `telegram_wait` while the allowed sender attaches the document as a Telegram
+   Reply. Use the retained attachment handle from the claimed reply or, after a late arrival,
+   from the inbox on resume or a supported notification. Call `telegram_get_attachment` with
+   that handle and a client deadline covering the configured download time.
+   As soon as MCP succeeds, record `VmHWM` for the same process and take a post-download sample
+   of each root. Report the process-lifetime peak and idle baseline alongside the actual file
+   size to assess whether the observed memory supports bounded streaming. Compare actual MCP
+   `size_bytes`, the output file length and original length, and compare the streaming digest of
+   the output to the sender's digest. Verify mode 0600, owner, confinement and device/inode.
+5. Verify the Relay copy remains available within retention and disappears after its recorded
+   expiry and a maintenance sweep. Check that Relay leaves the upstream copy intact while
+   retiring its own file. Take a final private-root sample after Relay's cleanup. Use the test
+   upstream's normal lifecycle for operator-owned upstream cleanup, then take a final upstream
+   sample. Publish actual bytes, digest match, Relay peak RSS, both storage
+   observations and ownership/cleanup results. Keep the [synthetic transfer and cancellation cases](TESTING.md#relay-002-local-bot-api-downloads)
+   and the historical small cloud download separate from this live result.
+
+### RELAY-005/006/007 — named-client interaction
+
+Use a fresh **Codex CLI** agent conversation with the isolated live test bot and chat. Record
+the exact CLI version, negotiated MCP revision, Relay build, guidance version and wait settings.
+Verify the actual conversation has the current Relay tool catalog. Allow tool deadlines beyond
+send/upload plus wait budgets. Use the foreground if the client cannot support background waits.
+
+1. As a controlled violation before fetching guidance, call `telegram_register` with a valid
+   title and no `directory_label` for a new identity. Require `REQUEST_INVALID` and no Telegram
+   effect. Then fetch `telegram_guidance`, inspect `tools/list` and register that stable identity
+   with both labels. Save the private session key and inbox URI.
+2. Send a one-way multi-part status with bold labels, short list items and useful italic or
+   inline-code spans using default strict Markdown. Check Telegram shows those spans, the bold
+   `[title]`, italic project line and blank separator. Submit `Check *` with the default format
+   and verify `MARKUP_INVALID` without a Telegram send. Then send that same body with
+   `format: "plain"` and verify the literal `*` and server-owned header in Telegram.
+3. Use `telegram_ask` for an on-time test reply. Have the sender reply to the question while
+   the wait is active. Require `reply_received` on that route. Call `telegram_processing(active=true)`
+   before a deliberately longer harmless activity. With the default configuration and `message` omitted,
+   observe 👀 on the incoming reply before the activity ends. Save the claim privately and record
+   `start_acknowledgment` and kind. Send `telegram_processing(active=false)` when the activity
+   ends and call `telegram_ack` separately after success.
+4. Send one second question with `telegram_send`, save its `outbound_message_id` and immediately
+   call `telegram_wait` on that route. Let the default 600-second wait return `wait_timeout`.
+   Have the sender reply to the original question after timeout. Resume the actual conversation
+   and use `telegram_inbox` to claim the late reply. Privately persist its `reply_id` and current
+   `claim_token` before calling `telegram_processing(active=true)`. Interrupt the client after
+   that first start, before completion. On resume, reload the saved claim, read the saved inbox
+   resource and match the processing reply by `reply_id`. Privately persist a fresh
+   `reconcile_request_id` with the saved token before calling `telegram_processing` with those
+   values and omitting `active`. Save the returned rotated token and check known effects before
+   continuing. Use the current token for `active=false` and separate `telegram_ack`.
+   Verify only one start acknowledgment and no resend of the question.
+   [Processing recovery](AGENT_POLICY.md#claim-processing-and-completion-recovery)
+5. Send one small synthetic file from an approved outbound root with a strict Markdown approval
+   caption and `wait_for_reply: true`. Have the sender reply to the file while the wait is armed.
+   Observe the caption formatting, the claim for that exact file and a visible acknowledgment
+   before the approval handling ends. Use `Reviewing *literally*.` as the explicit `message` on
+   this start and verify one threaded reply with literal asterisks. The configured `message`
+   default also uses threaded text. The first durable start consumes one attempt in each mode.
+   Verify separate completion and no duplicate upload or start acknowledgment after recovery.
+
+Capture the ordering of sends, wait outcomes, replies, visible starts, interruption/resume and
+completion using sanitized labels and elapsed times. Count each question and upload separately
+from service notices and start acknowledgments to verify single sends. Recover by resume or
+supported notification without periodic inbox polling. Record any client timeout, catalog or
+recovery limitation that prevents an observation.
+Relay needs explicit wait intent and cannot infer it from arbitrary text. Record actual client
+concurrency and wake observations within this scenario. An idle client may require manual resume.
+
 ## Library-linked release probe
 
 The root Cargo example [resource_probe](../tools/resource_probe.rs) links the actual
