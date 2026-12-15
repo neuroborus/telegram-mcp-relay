@@ -306,8 +306,10 @@ cover an allocation above the revised ceiling, exact logical quota with
 `max_total_bytes == max_file_bytes`, completed payload accounting, disk headroom including
 pending reservations, inode and file-count limits, and concurrency. The synthetic calculation
 requires no ext4 mount. The [interaction acceptance record](#interaction-rules-acceptance)
-records the passing full workspace suite. The [pending HOST trial](MEASUREMENTS.md#pending-relay-host-acceptance-trials)
-requires a real allocation sample above the old ceiling from the same ext4 inode that MCP returns.
+records the passing full workspace suite. The [ext4 HOST trials](MEASUREMENTS.md#2026-12-15-host-observation)
+verified retrieval of the sampled inode in both attempts. Both allocations equaled the old
+ceiling. Acceptance still requires an allocation above the old ceiling and within the revised
+reservation on the same ext4 inode that MCP returns.
 
 ### RELAY-002 local Bot API downloads
 
@@ -369,8 +371,9 @@ legacy operator client initializes through the single reserved transport slot an
 Both revisions exercise revocation while the waiter remains active.
 The [storage fixtures](../src/repositories.rs) cover replacement,
 expiry and retirement, restart, nonreusing generations and exhaustion. [Configuration
-tests](../src/config/tests.rs) protect secret separation and file permissions. These source
-fixtures require their own FINALIZE evidence and use synthetic IDs.
+tests](../src/config/tests.rs) protect secret separation and file permissions. The fixtures
+use synthetic IDs. The [interaction acceptance record](#interaction-rules-acceptance)
+records their executed validation.
 
 The [route and provenance fixtures](../src/services/outbound/delegation.rs) exercise
 pre-grant queued replies and in-flight sends, newer asks, grant replacement during file
@@ -417,8 +420,9 @@ a single start acknowledgment followed by separate completion. An independent ho
 fences handling and cancels the saved outstanding legacy request. The fixture exercises a
 pending reply after cancellation and a claim returned at the cutoff and saved for later
 recovery. The [consumer workflow](AGENT_POLICY.md#one-hour-monitoring-example)
-describes the host timer and concurrency requirements. These source fixtures await
-FINALIZE evidence and do not establish live client or Telegram behavior.
+describes the host timer and concurrency requirements. The
+[interaction acceptance record](#interaction-rules-acceptance) records the executed
+synthetic fixtures. Live client and Telegram trials remain separate.
 
 ## Interaction rules acceptance
 
@@ -429,6 +433,7 @@ FINALIZE evidence and do not establish live client or Telegram behavior.
 | Executed RELAY-001–007 integration | Run `1e2601a4-8210-41b3-a961-ab53a6d08e6e` reached DONE at revision 229 for `e3c7fab523fd2c485cb842e16ecec388438698f4`, with accepted FINALIZE at revision 201 and reviewer confirmation at revision 210 bound to finalized/reviewed fingerprint `d0232e890221`. The accepted FINALIZE covers C1–C3 for repository, whitespace and formatting and C4–C6 for Clippy, rustdoc and the full locked workspace suite through the Runner-trusted aliases. The suite exercises both MCP protocol revisions against the synthetic peer. The release commands have separate operator results above. |
 | Executed processing-start reaction revision | Run `f9f4a219-84e5-44d4-9abe-e042b3454d4e` reached DONE at public revision 383 with one implementation commit, `51231f929c4d5575b748470fe592dcf5fabb12a8`. Its successful FINALIZE at revision 339 and independent reviewer confirmation at revision 348 accepted the synthetic reaction-default, threaded-text and version 7 guidance cases. This is synthetic Runner evidence; no live Telegram trial belongs to this revision. |
 | Executed locked release builds at `51231f9` | After that commit, `cargo build --locked --release --bin telegram-mcp-relay` and `cargo build --locked --release --example resource_probe` both passed in the supervising shell. These separate shell builds are not Runner receipts or C11/C12 results. |
+| Executed RELAY-008 delegation and monitoring | The supervisor observed FINALIZE at revision 1021 and independent terminal confirmation at revision 1030 for the integrated Rust candidate at `40801a6`. FINALIZE covered the full locked workspace suite and both locked release builds. The synthetic fixtures used a disposable workspace, a test clock and an instrumented commit executor. Independent run `d5ca3fd1-575b-4d7a-88a6-0b94cc2c8be3` reached DONE at revision 1227 with five verified commits through `b05bc41`. The documentation step at `b05bc41` recorded fingerprint `a58004bb55a4` for both FINALIZE and review. |
 | Current synthetic coverage | The [daemon composition test](../src/app/tests/extended.rs) uses both protocol revisions without fetching guidance. It exercises display repair under the same identity, effect-free Markdown rejection and explicit plain recovery, formatted file approval, timeout and late inbox recovery, known-ID catch-up, stale-token rejection, one start acknowledgment per reply, token-free resource reads of started replies and explicit completion. [After-send wait cases](#after-send-wait-regressions) cover on-time file approval and recovery after post-send wait admission failure. The [ext4 accounting regression](#relay-001-download-reservation-accounting) models the extra allocation block deterministically. The RELAY-001–007 C6 result covers the integration with the threaded default at `e3c7fab`. The processing-start reaction row covers the 👀 default and explicit or configured threaded text at `51231f9`. |
 | Pending operator HOST acceptance | Follow the [three HOST trial procedures](MEASUREMENTS.md#pending-relay-host-acceptance-trials) after DONE and workspace release. Record a same-inode MCP download crossing the old ext4 ceiling, an authorized live local Bot API transfer of at least 1 GiB, and a named-client workflow showing rendering, a violation before guidance, an explicit wait, on-time and late replies, file approval, visible processing start, durable recovery and separate completion without resend. |
 

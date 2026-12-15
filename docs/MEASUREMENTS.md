@@ -283,8 +283,9 @@ retain their original scope.
 1. Use the locked release [resource probe](#library-linked-release-probe) and an existing ext4
    mount that supports the [private store primitives](CONFIGURATION.md#private-download-storage).
    As the user that will run the probe, create a fresh scratch directory on that mount with
-   trusted, symlink-free ancestors. Create the scratch directory and both `state` and `downloads`
-   subdirectories with mode `0700`. Verify the download root
+   trusted, symlink-free ancestors. Create the scratch directory and its `state`, `exports`
+   and `downloads` subdirectories with mode `0700`. Use the empty `exports` directory for
+   the required outbound file root. Verify the download root
    with `findmnt -n -o FSTYPE --target "$download_root"` and record `ext4`. Record the allocation
    unit with `stat -f -c %S -- "$download_root"` (`f_frsize`). Check room for the revised reservation,
    configured `min_free_bytes`, SQLite and its journal, and a free inode. Use at most three
@@ -307,6 +308,9 @@ retain their original scope.
 
    [storage]
    path = "/private/scratch/state/relay.sqlite"
+
+   [files]
+   allowed_roots = ["/private/scratch/exports"]
 
    [downloads]
    enabled = true
@@ -375,6 +379,18 @@ retain their original scope.
    mount, unsupported primitive, capacity failure or incomplete observation as the actual
    blocker. The [quota, headroom and concurrency regressions](TESTING.md#relay-001-download-reservation-accounting)
    remain separate evidence.
+
+#### 2026-12-15 HOST observation
+
+The operator used the locked release probe from source `b05bc417aa7dfa053f5aa34cdd29a4e8110bca4a`,
+Rust 1.96.0 and MCP 2026-07-28 against a separate synthetic loopback peer. The probe SHA-256
+was `e71f76671ff91fe7ac7e4983d5facb42fdd99f97ee3fa5fafe07d76b16fe5a65`.
+The first attempt exited before readiness with `CONFIG_INVALID` because the configuration
+omitted `[files].allowed_roots`. The two corrected attempts used the separate private `exports`
+directory. Both verified successful MCP retrieval, matching device and inode for the sampled
+file, and retirement of the owned file. On ext4 with 4,096-byte allocation units, both measured
+20,000,768 bytes against a 20,000,000-byte logical reservation and a 20,086,784-byte revised
+disk reservation. Both allocations equaled the old ceiling, so RELAY-001 remains pending.
 
 ### RELAY-002 — live local Bot API download
 
