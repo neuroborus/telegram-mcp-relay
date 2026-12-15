@@ -137,8 +137,13 @@ impl PollingService {
                         .lock()
                         .map_err(|_| AppError::StorageFailure)
                         .and_then(|mut db| {
-                            self.ingress
-                                .ingest_observed(&mut db, &update, received_at, &pending)
+                            self.ingress.ingest_observed(
+                                &mut db,
+                                &update,
+                                received_at,
+                                unix_millis()?.max(received_at),
+                                &pending,
+                            )
                         });
                     match result {
                         Ok(outcome) => {

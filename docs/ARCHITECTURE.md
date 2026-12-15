@@ -266,8 +266,7 @@ The handler uses one tool catalog for SDK lookup, listing and guidance. The opt-
 grant or remove consent for an existing Relay application session after validation of the
 numeric chat and sender allowlists, the opaque workspace identifier, explicit permissions
 and expiry. Session registration, replies, claims and shared history confer no consent.
-Relay delegates workspace identity mapping to the host. The current controls store consent
-for later provenance and effect-admission steps.
+Relay delegates workspace identity mapping to the host. Effect admission is pending.
 
 The shared SQLite guard serializes grants, revocation and cleanup. An indexed, connection-local
 temporary table in memory holds at most one grant per session, bounded by the configured
@@ -278,6 +277,13 @@ generation counter prevents reuse on replacement or restart. Exhaustion denies i
 without changing the existing grant. Revocation removes the grant present at execution.
 Operators serialize consent changes and establish retirement of any uncertain earlier grant
 request before relying on revocation.
+
+Agent text and document sends, including asks, reserve the active generation under the
+shared database guard for the configured destination chat. On confirmation, the route
+transaction retains that generation only if it still matches an active grant for the
+session and confirmed chat. Service acknowledgments reserve ordinary routes. A grant
+replacement or restart requires a new send. Relay establishes ordering through the send
+reservation and confirmed route, independently of Telegram's whole-second message date.
 
 ## MCP registration and outbound tools
 
@@ -645,6 +651,10 @@ attempted and sent rows are unchanged.
 Version 13 adds the persistent delegation generation counter to the singleton cursor row.
 Normal Telegram cursor updates leave it intact. The migration preserves existing session,
 route and reply state and initializes no active grants.
+Version 14 adds a nullable delegation generation to routes and a nullable generation and
+numeric sender pair to replies. Legacy routes and replies retain ordinary behavior with
+empty provenance. The two integers on a qualifying reply and the route generation count
+toward existing metadata limits and share their enclosing records' retention.
 Before a schema upgrade, Relay disables foreign-key actions for SQLite's parent-table rebuild
 procedure. It checks all foreign keys before commit and restores enforcement after success or
 rollback. Capacity or DDL failures roll back all changes.
@@ -1116,6 +1126,16 @@ disposition with the triggering chat/message IDs, independently of optional obse
 No full update is retained.
 The repository resolves composite routes and commits a distinct pending reply, receipt-based
 expiry, monotonic session activity and cursor together. Redelivery produces no new reply.
+For delegation, the Bot API adapter accepts original top-level text with a positive message
+ID, a valid chat ID and a numeric non-bot sender. It discards unsupported fields and marks
+forwarding (including legacy fields), quotes and quote entities, inline code and preformatted
+code entities, alternate senders, automated and business origins, media and captions
+ineligible. Unrecognized Message fields also rule out delegation. The parent reference
+supplies the route target without contributing provenance. In the same transaction as the
+reply and cursor, Relay stores the sender and generation only if the route generation
+still matches the active grant for that session, chat and sender. An ingress retry preserves
+its receipt time for ordinary routing and checks grant expiry at the retry. Ordinary
+payloads expose no delegation provenance.
 Only a successful commit returns `IngestOutcome::ReplyStored` and publishes an inbox signal.
 Retained update IDs are compared with authorized composite message identities, including
 new acknowledgment receipts and journal observations. IDs alone cannot suppress a new source

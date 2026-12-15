@@ -281,7 +281,14 @@ impl OutboundService {
             let permit = Arc::clone(&self.admission)
                 .try_acquire_owned()
                 .map_err(|_| AppError::SendCapacity)?;
-            let reservation = database.reserve_route(&session.session_key)?;
+            let reservation = match &delivery {
+                Delivery::Text(_) | Delivery::Document(_, _) => database.reserve_outbound_route(
+                    &session.session_key,
+                    self.chat_id,
+                    (self.now)()?,
+                )?,
+                Delivery::StartAck { .. } => database.reserve_route(&session.session_key)?,
+            };
             let (text, kind) = match &delivery {
                 Delivery::Text(text) => (text, OutgoingKind::Text { reply_to: None }),
                 Delivery::Document(text, _) => (text, OutgoingKind::Document),
@@ -396,15 +403,15 @@ impl OutboundService {
         journal: Option<OutgoingJournal>,
         start_ack_id: Option<&str>,
     ) -> Result<(), AppError> {
-        let route = confirmed_message(sent).and_then(|message| Ok((message, (self.now)()?)));
+        let route = confirmed_message(sent);
         let mut database = self
             .database
             .lock()
             .map_err(|_| AppError::SendBookkeepingFailed)?;
         // Telegram confirmation is independent of committing reply routing and history.
         let marked = start_ack_id.map_or(Ok(()), |id| database.confirm_start_ack(id));
-        let persisted = route.and_then(|(confirmed, now)| {
-            database.persist_outgoing_route(reservation, &confirmed, kind, journal, now)
+        let persisted = route.and_then(|confirmed| {
+            database.persist_outgoing_route(reservation, &confirmed, kind, journal, (self.now)()?)
         });
         marked
             .and(persisted)

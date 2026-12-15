@@ -13,6 +13,22 @@ pub(crate) struct DelegationScope {
     pub local_commit: bool,
 }
 
+pub(super) fn active_generation(
+    connection: &Connection,
+    session_key: &str,
+    chat_id: i64,
+    now: i64,
+) -> Result<Option<i64>, AppError> {
+    Ok(connection
+        .query_row(
+            "SELECT generation FROM temp.delegation_grants
+             WHERE session_key = ?1 AND chat_id = ?2 AND expires_at > ?3",
+            (session_key, chat_id, now),
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
 pub(super) fn initialize_active_grants(connection: &Connection) -> Result<(), AppError> {
     connection.execute_batch(
         "CREATE TEMP TABLE delegation_grants (

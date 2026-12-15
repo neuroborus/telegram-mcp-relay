@@ -545,10 +545,17 @@ consent in bounded batches. Revocation is immediate. Registration, resumption, h
 access, Telegram content and silence cannot issue or broaden a grant.
 
 For delegated effects, require trustworthy original top-level text from the confirmed
-sender and chat on a new routed send under the current grant. The Reply parent serves
-routing only. Forwarded or quoted content, on-behalf-of-chat and synthetic senders,
-attachments, captions, incomplete provenance, stale grants and shared observations
-cannot authorize effects. Telegram metadata cannot identify an unmarked manual copy.
+sender and chat on a new routed send under the current grant. Capture its generation when
+reserving a text or file send, including an ask. Stamp the confirmed route only if the
+same grant remains active for the session and chat. After consent or regrant, use a new
+routed send. Sends admitted before consent and routes from prior grants or daemon runs
+remain ineligible, even if an upstream-queued reply arrives after consent. The Reply
+parent serves routing only. Forwarded (including legacy forwarding) or quoted content,
+Telegram-marked inline code or preformatted code, on-behalf-of-chat and synthetic senders,
+business or automated origin, attachments, captions, incomplete provenance, stale grants
+and shared observations cannot authorize effects. Persist the qualifying numeric sender and
+generation atomically with the reply and cursor. Telegram metadata cannot identify an unmarked
+manual copy.
 The host treats pasted examples, quotations and code as reference material and seeks
 a fresh standalone request when intent or originality is unclear. Relay must recheck the
 current claim, provenance and grant scope before admitting each approved effect. A local
@@ -556,8 +563,8 @@ commit requires both separate consent and an explicit eligible request. The host
 approvals, workspace confinement and repository rules. Relay never edits files or invokes
 Git. Consent delegates no push, shell execution, privilege escalation or bypass of checks.
 
-Grant and revoke controls are the initial implementation of this contract. Reply
-eligibility, effect admission and host recovery require the subsequent integration.
+Grant, revoke and durable reply provenance are implemented. Effect admission and host
+recovery require the subsequent integration.
 
 ---
 

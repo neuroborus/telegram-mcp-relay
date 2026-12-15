@@ -481,6 +481,9 @@ async fn processing_sends_one_threaded_acknowledgment_without_guidance_on_both_p
         // Recreate the schema-12 layout before reopening under the reaction default.
         sql.execute_batch(
             "BEGIN;
+             ALTER TABLE message_routes DROP COLUMN delegation_generation;
+             ALTER TABLE replies DROP COLUMN delegation_generation;
+             ALTER TABLE replies DROP COLUMN delegation_sender_user_id;
              ALTER TABLE telegram_cursor DROP COLUMN delegation_generation;
              PRAGMA user_version = 12;
              COMMIT;",
@@ -519,7 +522,7 @@ async fn processing_sends_one_threaded_acknowledgment_without_guidance_on_both_p
                 .unwrap()
                 .schema_version()
                 .unwrap(),
-            13
+            14
         );
         let transport = if legacy {
             Some(http.initialize(LEGACY_VERSION).await.0)

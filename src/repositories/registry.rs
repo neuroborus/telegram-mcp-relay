@@ -11,7 +11,10 @@ use std::{
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior};
 use tokio::sync::Notify;
 
-use super::{ConfirmedMessage, Database, MessageSource, OutgoingJournal, history};
+use super::{
+    ConfirmedMessage, Database, MessageSource, OutgoingJournal, delegation::active_generation,
+    history,
+};
 use crate::{
     config::{Limits, Storage},
     domain::outbound::{DirectoryLabel, SessionTitle},
@@ -82,6 +85,7 @@ pub struct MessageRoute {
 /// Contains no database guard and may cross an await; it is valid only for its owner database.
 pub struct RouteReservation {
     session_key: String,
+    delegation_generation: Option<i64>,
     bytes: u64,
     reserved: Arc<ReservedRoutes>,
     pending: Option<Arc<String>>,
@@ -315,9 +319,29 @@ impl Database {
     /// Reserve before external effects, after validating the complete outbound content.
     /// One shared Database owns all admissions, including simultaneous in-flight sends.
     pub fn reserve_route(&mut self, session_key: &str) -> Result<RouteReservation, AppError> {
+        self.reserve_route_with_generation(session_key, None)
+    }
+
+    pub(crate) fn reserve_outbound_route(
+        &mut self,
+        session_key: &str,
+        chat_id: i64,
+        now: i64,
+    ) -> Result<RouteReservation, AppError> {
+        let generation = active_generation(&self.connection, session_key, chat_id, now)?;
+        self.reserve_route_with_generation(session_key, generation)
+    }
+
+    fn reserve_route_with_generation(
+        &mut self,
+        session_key: &str,
+        delegation_generation: Option<i64>,
+    ) -> Result<RouteReservation, AppError> {
         let session = self.session(session_key)?;
         let used = usage(&self.connection)?;
-        let route_bytes = ROW_BYTES + session.session_key.len() as u64;
+        let route_bytes = ROW_BYTES
+            + session.session_key.len() as u64
+            + 8 * u64::from(delegation_generation.is_some());
         if used.routes + u64::from(self.reserved_routes.count.load(Ordering::SeqCst))
             >= u64::from(self.registry.routes)
             || used.metadata_bytes + self.reserved_routes.bytes.load(Ordering::SeqCst) + route_bytes
@@ -336,6 +360,7 @@ impl Database {
             .fetch_add(route_bytes, Ordering::SeqCst);
         Ok(RouteReservation {
             session_key: session.session_key,
+            delegation_generation,
             bytes: route_bytes,
             reserved: Arc::clone(&self.reserved_routes),
             pending: Some(pending),
@@ -396,8 +421,17 @@ impl Database {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut generation = reservation.delegation_generation;
+        if generation.is_some()
+            && generation
+                != active_generation(&transaction, &reservation.session_key, chat_id, now)?
+        {
+            generation = None;
+        }
         let inserted = transaction.execute(
-            "INSERT INTO message_routes VALUES(?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO message_routes(telegram_chat_id, telegram_message_id, session_key,
+                kind, created_at, expires_at, delegation_generation)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(telegram_chat_id, telegram_message_id) DO NOTHING",
             (
                 chat_id,
@@ -406,6 +440,7 @@ impl Database {
                 kind.as_str(),
                 created_at,
                 route_expiry,
+                generation,
             ),
         )?;
         if inserted == 0 {
@@ -539,12 +574,14 @@ pub(super) fn usage(connection: &Connection) -> Result<Usage, AppError> {
              + coalesce(length(CAST(external_session_id AS BLOB)), 0)
              + length(CAST(title AS BLOB))
              + coalesce(length(CAST(directory_label AS BLOB)), 0)), 0) FROM sessions)
-         + (SELECT coalesce(sum(128 + length(CAST(session_key AS BLOB))), 0) FROM message_routes)
+         + (SELECT coalesce(sum(128 + length(CAST(session_key AS BLOB))
+             + CASE WHEN delegation_generation IS NOT NULL THEN 8 ELSE 0 END), 0) FROM message_routes)
          + (SELECT coalesce(sum(128 + length(CAST(reply_id AS BLOB)) + length(CAST(session_key AS BLOB))
              + coalesce(length(CAST(claim_token AS BLOB)), 0)
              + coalesce(length(CAST(reconciliation_request_id AS BLOB)), 0)
              + coalesce(length(CAST(reconciliation_from_token AS BLOB)), 0)
              + coalesce(length(CAST(start_ack_text AS BLOB)), 0)
+             + CASE WHEN delegation_generation IS NOT NULL THEN 16 ELSE 0 END
              + coalesce(length(CAST(attachment_metadata_json AS BLOB)), 0)), 0) FROM replies)
          + (SELECT coalesce(sum(128 + length(CAST(reply_id AS BLOB)) + length(CAST(session_key AS BLOB))
              + length(CAST(claim_token AS BLOB))), 0) FROM acknowledgment_receipts)

@@ -60,7 +60,7 @@ pub(crate) use history_read::{
     HistoryFile, HistoryPosition, HistoryRecord, HistoryScan, ScanDecision,
 };
 
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 const APPLICATION_ID: i64 = 0x544d4352; // TMCR
 
 /// One private connection; services will expose narrowly scoped transactions, not raw SQL.
@@ -248,6 +248,9 @@ fn initialize_schema(connection: &mut Connection) -> Result<(), AppError> {
     }
     if version < 13 {
         transaction.execute_batch(include_str!("repositories/delegation.sql"))?;
+    }
+    if version < 14 {
+        transaction.execute_batch(include_str!("repositories/delegation_provenance.sql"))?;
     }
     transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     let vacuum: i64 = transaction.pragma_query_value(None, "auto_vacuum", |r| r.get(0))?;
@@ -642,7 +645,10 @@ mod tests {
         initialize(&mut connection).unwrap();
         connection
             .execute_batch(
-                "ALTER TABLE telegram_cursor DROP COLUMN delegation_generation;
+                "ALTER TABLE message_routes DROP COLUMN delegation_generation;
+                 ALTER TABLE replies DROP COLUMN delegation_generation;
+                 ALTER TABLE replies DROP COLUMN delegation_sender_user_id;
+                 ALTER TABLE telegram_cursor DROP COLUMN delegation_generation;
                  ALTER TABLE replies DROP COLUMN start_ack_text;
                  ALTER TABLE replies DROP COLUMN start_ack_state;
                  DROP TABLE download_records;
@@ -703,6 +709,32 @@ mod tests {
                 .unwrap()
         };
         let before = read_rows(&connection);
+        // The download table rebuild must still fit at the original page cap.
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        transaction
+            .execute_batch(include_str!("repositories/download_sizes.sql"))
+            .unwrap();
+        assert_eq!(read_rows(&transaction), before);
+        transaction.rollback().unwrap();
+
+        // The full upgrade also grows sqlite_schema. At the cap it must roll back
+        // the download rebuild and leave the v10 database usable.
+        assert_eq!(initialize(&mut connection), Err(AppError::StorageCapacity));
+        assert_eq!(check_schema(&connection).unwrap(), 10);
+        assert_eq!(read_rows(&connection), before);
+
+        // Allow one schema page in this fixture and verify the full upgrade.
+        let schema_cap = pages + 1;
+        let cap: u32 = connection
+            .query_row(
+                &format!("PRAGMA max_page_count = {schema_cap}"),
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(cap, schema_cap);
         initialize(&mut connection).unwrap();
         assert_eq!(check_schema(&connection).unwrap(), SCHEMA_VERSION);
         assert_eq!(read_rows(&connection), before);

@@ -370,8 +370,17 @@ Both revisions exercise revocation while the waiter remains active.
 The [storage fixtures](../src/repositories.rs) cover replacement,
 expiry and retirement, restart, nonreusing generations and exhaustion. [Configuration
 tests](../src/config/tests.rs) protect secret separation and file permissions. These source
-fixtures require their own FINALIZE evidence. They exercise consent controls with synthetic
-IDs and do not establish delegated reply eligibility or host effects.
+fixtures require their own FINALIZE evidence and use synthetic IDs.
+
+The [route and provenance fixtures](../src/services/outbound/delegation.rs) exercise
+pre-grant queued replies and in-flight sends, newer asks, grant replacement during file
+delivery, deferred ingress with cursor rollback and retry, expiry at retry, and duplicate
+delivery. They verify ordinary routing without delegation provenance for legacy and current
+forwarding markers, quoted or unsupported content, inline code and preformatted code, and
+chat, sender or session mismatches. Migration and restart fixtures preserve old routes,
+replies, cursor and processing ownership, and show that a regrant cannot bind old routes
+or upgrade retained provenance. These synthetic fixtures cover Relay storage and routing.
+Host effect admission and live acceptance are pending.
 
 ## Interaction rules acceptance
 

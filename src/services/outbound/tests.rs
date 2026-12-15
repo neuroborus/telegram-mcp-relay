@@ -12,6 +12,8 @@ use tokio::{
 
 use crate::{config::Storage, repositories::Session, services::files::OutboundFiles};
 
+#[path = "delegation.rs"]
+mod delegation;
 #[path = "documents.rs"]
 mod documents;
 #[path = "history.rs"]
@@ -77,13 +79,22 @@ async fn closing_drains_admitted_documents_and_releases_capacity_after_every_out
 
 #[tokio::test]
 async fn admitted_task_panic_is_observed_even_without_a_caller() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static CONFIRMING: AtomicBool = AtomicBool::new(false);
+
     let fixture = Fixture::new();
     let database = fixture.open();
     let session = fixture.register(&database);
     let (release, held) = oneshot::channel();
     let mut mock = Mock::new(&fixture.config, vec![Response::Held(held, sent(7))]).await;
     let mut service = mock.service(&fixture, &database);
-    service.now = || panic!("synthetic bookkeeping panic");
+    service.now = || {
+        assert!(
+            !CONFIRMING.load(Ordering::Relaxed),
+            "synthetic bookkeeping panic"
+        );
+        Ok(200_000)
+    };
     let sender = service.clone();
     let key = session.session_key.clone();
     let caller = tokio::spawn(async move { sender.send_text(&key, "Result").await });
@@ -91,11 +102,14 @@ async fn admitted_task_panic_is_observed_even_without_a_caller() {
     caller.abort();
     assert!(caller.await.unwrap_err().is_cancelled());
     service.close();
+    CONFIRMING.store(true, Ordering::Relaxed);
     release.send(()).unwrap();
     service.failed().await;
     assert_eq!(service.drain().await, Err(AppError::ServiceStopped));
     assert_eq!(service.admission.available_permits(), 1);
-    let db = database.lock().unwrap();
+    let db = database
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     assert_eq!(db.session(&session.session_key).unwrap(), session);
     assert!(db.route(-101, 7, 200_000).unwrap().is_none());
 }

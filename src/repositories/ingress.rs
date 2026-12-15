@@ -37,6 +37,7 @@ pub(crate) struct IncomingReply<'a> {
     pub reply_to_message_id: i64,
     pub text: Option<&'a str>,
     pub attachments: Option<&'a str>,
+    pub original_text_sender: Option<u64>,
 }
 
 pub(crate) struct IncomingObservation<'a> {
@@ -72,6 +73,7 @@ impl Database {
         reply: Option<IncomingReply<'_>>,
         observation: Option<IncomingObservation<'_>>,
         now: i64,
+        checked_at: i64,
     ) -> Result<IngestOutcome, AppError> {
         if update_id < 0 {
             return Err(AppError::InvalidRequest("Telegram update identity"));
@@ -88,13 +90,26 @@ impl Database {
                 AND (SELECT last_durably_processed_update_id FROM telegram_cursor WHERE singleton_id = 1) > ?1", [update_id])?;
         }
         let reserved_bytes = self.reserved_routes.bytes.load(Ordering::SeqCst);
-        let session_key: Option<String> = if let Some(reply) = &reply {
+        let route: Option<(String, Option<i64>)> = if let Some(reply) = &reply {
             transaction
                 .query_row(
-                    "SELECT session_key FROM message_routes WHERE telegram_chat_id = ?1
-                 AND telegram_message_id = ?2 AND expires_at > ?3",
-                    (reply.chat_id, reply.reply_to_message_id, now),
-                    |r| r.get(0),
+                    "SELECT route.session_key, grant.generation
+                     FROM message_routes AS route
+                     LEFT JOIN temp.delegation_grants AS grant
+                       ON grant.session_key = route.session_key
+                       AND grant.generation = route.delegation_generation
+                       AND grant.chat_id = route.telegram_chat_id
+                       AND grant.sender_user_id = ?4 AND grant.expires_at > ?5
+                     WHERE route.telegram_chat_id = ?1
+                       AND route.telegram_message_id = ?2 AND route.expires_at > ?3",
+                    (
+                        reply.chat_id,
+                        reply.reply_to_message_id,
+                        now,
+                        reply.original_text_sender,
+                        checked_at,
+                    ),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?
         } else {
@@ -120,7 +135,8 @@ impl Database {
         };
         let outcome = if duplicate {
             IngestOutcome::Duplicate
-        } else if let (Some(reply), Some(session_key)) = (&reply, session_key) {
+        } else if let (Some(reply), Some((session_key, generation))) = (&reply, route) {
+            let delegation_sender = generation.and(reply.original_text_sender);
             let used = usage(&transaction)?;
             let payload_bytes = reply.text.map_or(0, str::len) as u64
                 + reply.attachments.map_or(0, str::len) as u64;
@@ -128,7 +144,8 @@ impl Database {
             let metadata_bytes = ROW_BYTES
                 + reply_id.len() as u64
                 + session_key.len() as u64
-                + reply.attachments.map_or(0, str::len) as u64;
+                + reply.attachments.map_or(0, str::len) as u64
+                + 16 * u64::from(generation.is_some());
             if used.replies >= u64::from(self.registry.inbox_items)
                 || payload_bytes > self.registry.reply_bytes
                 || used.payload_bytes + payload_bytes > self.registry.inbox_bytes
@@ -141,8 +158,9 @@ impl Database {
             transaction.execute(
                 "INSERT INTO replies(reply_id, telegram_update_id, telegram_chat_id,
                      telegram_message_id, reply_to_bot_message_id, session_key, text_or_caption,
-                     attachment_metadata_json, created_at, expires_at)
-                     VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                     attachment_metadata_json, created_at, expires_at,
+                     delegation_sender_user_id, delegation_generation)
+                     VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 (
                     &reply_id,
                     update_id,
@@ -154,6 +172,8 @@ impl Database {
                     reply.attachments,
                     now,
                     expires_at,
+                    delegation_sender,
+                    generation,
                 ),
             )?;
             transaction.execute(

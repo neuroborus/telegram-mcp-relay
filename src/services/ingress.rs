@@ -61,7 +61,7 @@ impl IngressService {
         received_at: i64,
     ) -> Result<IngestOutcome, AppError> {
         let pending = database.pending_routes();
-        self.ingest_observed(database, update, received_at, &pending)
+        self.ingest_observed(database, update, received_at, received_at, &pending)
     }
 
     /// The poller preserves the batch's admission snapshot across retries and updates.
@@ -70,6 +70,7 @@ impl IngressService {
         database: &mut Database,
         update: &Update,
         received_at: i64,
+        checked_at: i64,
         pending: &PendingRoutes,
     ) -> Result<IngestOutcome, AppError> {
         if update.update_id < 0 || received_at < 0 {
@@ -96,7 +97,14 @@ impl IngressService {
             .and_then(|m| m.reply_to_message.as_ref())
             .filter(|r| r.message_id > 0);
         let Some(message) = message else {
-            return database.ingest_update(update.update_id, None, None, None, received_at);
+            return database.ingest_update(
+                update.update_id,
+                None,
+                None,
+                None,
+                received_at,
+                checked_at,
+            );
         };
         // Unroutable content never consumes inbox payload admission. Optional observation
         // is separate; the transaction still resolves the route authoritatively.
@@ -226,8 +234,16 @@ impl IngressService {
             reply_to_message_id: target.message_id,
             text,
             attachments: attachments.as_deref(),
+            original_text_sender: message.original_text_sender(),
         });
-        database.ingest_update(update.update_id, source, reply, observation, received_at)
+        database.ingest_update(
+            update.update_id,
+            source,
+            reply,
+            observation,
+            received_at,
+            checked_at,
+        )
     }
 }
 

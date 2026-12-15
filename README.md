@@ -142,7 +142,12 @@ Configured limits remain visible when a capability is disabled:
    both explicit booleans with at least one set to `true`. Relay returns the effective expiry,
    capped at issuance by the session expiry, and a new generation. Renewing or replacing
    consent requires another operator grant. Ordinary registration cannot renew it.
-4. Serialize grant and revoke calls for the session. To end consent, stop issuing grants and
+4. For delegated work, select Relay's configured outbound chat. After the grant succeeds,
+   start with a new `telegram_send`, `telegram_send_file` or `telegram_ask` in that session
+   and have the selected sender Reply to it. Use a new send after every replacement grant
+   or restart. Replies to earlier or already in-flight sends can still reach the inbox
+   with no delegation provenance.
+5. Serialize grant and revoke calls for the session. To end consent, stop issuing grants and
    call `telegram_revoke_delegation` with the session key after earlier grant requests have
    retired. The result reports whether that call removed a grant. If a grant response was
    lost, establish that the earlier request can no longer execute before relying on revocation.
@@ -153,8 +158,12 @@ Configured limits remain visible when a capability is disabled:
 Both MCP revisions expose these tools to every authenticated caller only when configured.
 Discovery shows the schemas and capability flag. Ordinary calls receive
 `DELEGATION_FORBIDDEN` when enabled, and direct calls receive the existing unknown-tool error
-when disabled. These controls store consent. Reply eligibility and effect admission are
-separate implementation steps.
+when disabled. Relay retains delegation provenance only for supported original top-level
+text from the selected sender and chat on a route created under the current grant. A normal
+Reply uses its parent ID for routing. Forwarded or quoted messages, inline code and code
+blocks, alternate senders, media and captions are ineligible. Telegram metadata cannot
+identify an unmarked manual copy.
+Ordinary claim, inbox and history payloads are unchanged. Host effect admission is pending.
 
 ## Interaction rules and compatibility
 
