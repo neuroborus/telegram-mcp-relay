@@ -515,8 +515,8 @@ concurrency and wake observations within this scenario. An idle client may requi
 
 The operator ran a live Codex CLI 0.177.4 workflow with a fresh Relay session in the user's
 authorized chat with the deployed bot. Relay reported guidance version 7 and a 600-second wait.
-The deployed executable SHA-256 was
-`021bd803beaa989e1e00d02458683a12f535b7ab3712a338966854b3d8708edc`. A separate fresh
+The deployed Relay executable SHA-256 was
+`aa9d5975e00b36d36fe348178e1a2f8c1996ca298b1b94c4f0dbba68c1bc0a6c`. A separate fresh
 raw MCP 2026-07-28 client called `telegram_register` without `directory_label` before fetching
 guidance and received `REQUEST_INVALID`. The client then listed the 11 deployed tools.
 
