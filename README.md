@@ -105,7 +105,7 @@ session keys, fences, raw Telegram file IDs and file bytes. Own-reply `attachmen
 remains legacy-compatible JSON; use the additive safe `attachments` handles for downloads,
 never adapter identifiers from that metadata.
 
-`GuidanceResult` contains `version` (currently 9), `tools: [{name, description}]`,
+`GuidanceResult` contains `version` (currently 10), `tools: [{name, description}]`,
 `capabilities`, `limits` and `instructions: [string]`. The tools match actual registration;
 full schemas come from `tools/list`. Capabilities include `protocols: [{version,
 resource_subscriptions}]`, `wait_enabled`, `history_enabled`, `attachment_downloads_enabled`,
@@ -187,9 +187,10 @@ identify an unmarked manual copy.
    Each later effect requires its own admission. The result's `expires_at` is the grant's
    Unix-millisecond expiry. The reply and claim have independent lifetimes.
 4. An uncertain or lost admission response gives no dispatch authority. Discard responses
-   to abandoned calls. On interruption, reconcile durable host effects under the same
-   exclusive ownership before attempting further work. Retry an effect only after establishing
-   that it did not occur, with a fresh admission. Relay performs only the eligibility check.
+   to abandoned calls. On interruption, wait until the executor can no longer dispatch or
+   finish, then reconcile under the same exclusive ownership. Record a proven completion
+   even after grant loss. Retry only after establishing that the effect did not occur and
+   obtaining fresh admission. See the [host journal and recovery rules](docs/AGENT_POLICY.md#trusted-host-delegation).
 
 ## Interaction rules and compatibility
 
@@ -317,6 +318,8 @@ Immediately call `telegram_wait` with that outbound ID.
 Enabled waiting defaults to 600 seconds. Use a background wait if the host supports it.
 Otherwise wait in the foreground before ending the turn. Relay cannot wake an idle host.
 Run `telegram_inbox` on resume to recover late replies. `wait_timeout` grants no permission.
+For explicitly authorized longer monitoring, save the overall deadline and rearm the same
+route only within that window. See the [one-hour example](docs/AGENT_POLICY.md#one-hour-monitoring-example).
 For a combined call, allow client deadlines above the text-send (15 seconds) or upload
 (600 seconds) network budget plus the wait budget, with filesystem, SQLite and scheduling
 margin. For a separate `telegram_wait`, allow its wait budget plus transport overhead.

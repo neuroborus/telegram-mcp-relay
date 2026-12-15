@@ -362,7 +362,7 @@ Source inspection does not establish named-client, live Telegram, host concurren
 ## Host delegation control regressions
 
 The [MCP fixtures](../src/routes/delegation.rs) cover opt-in and disabled discovery, typed
-schemas and guidance version 9 over both revisions. Direct calls skip guidance and exercise
+schemas and guidance version 10 over both revisions. Direct calls skip guidance and exercise
 both credentials, out-of-scope requests and the ordinary call immediately after a privileged
 call on a reused legacy session. A held waiter saturates ordinary admission while a separate
 legacy operator client initializes through the single reserved transport slot and revokes.
@@ -388,8 +388,37 @@ transport, disabled direct calls, forwarded text, wrong session and workspace, m
 commit consent and invalid operation/fingerprint combinations. Processing reconciliation,
 revocation, replacement and completion each fence subsequent requests. A fixed-time case
 checks the exact claim and grant expiry boundaries and current chat and sender allowlists.
-These fixtures exercise Relay's admission boundary. Host executor recovery and live
-acceptance have separate coverage and evidence owners.
+These fixtures exercise Relay's admission boundary.
+
+### Host effect and monitoring regressions
+
+The [effect fixture](../src/routes/host_effects.rs) uses MCP against a synthetic Telegram
+peer and a private disposable workspace. It checks host denial of out-of-scope edits and
+implicit or ungranted commits, and dispatches a scoped edit and a separately approved
+explicit commit through final admission. The instrumented commit executor persists the
+expected parent, tree and subject in fixture state. No Git command runs. A test-only
+direct dependency on the already locked `aws-lc-rs` provides SHA-256 for the effect
+fingerprint and file digests, with default features disabled.
+
+The fixture orders revocation and claim rotation around admission. A second worker loads
+the saved claim and uses the same recovery entry point while the executor holds the action
+lock and after it retires. Both the busy and already-completed paths avoid admission and
+duplicate dispatch. Another case interrupts after admission and before dispatch. Recovery
+requires fresh admission when the saved and observed states establish non-execution, and
+stops on uncertainty. An injected admission clock expires a grant after approval and
+journaling and verifies denial without dispatch.
+
+The [legacy monitoring fixture](../src/routes/deadline.rs) saves an absolute cutoff on
+a synthetic clock and advances that clock while the host is stopped. The resumed host
+uses the original cutoff and cannot rearm after it. The first 600-second wait expires.
+A later wait receives a reply on the same route without resending. The fixture resumes
+interrupted processing from the inbox resource and saved reconciliation request. It verifies
+a single start acknowledgment followed by separate completion. An independent host timer
+fences handling and cancels the saved outstanding legacy request. The fixture exercises a
+pending reply after cancellation and a claim returned at the cutoff and saved for later
+recovery. The [consumer workflow](AGENT_POLICY.md#one-hour-monitoring-example)
+describes the host timer and concurrency requirements. These source fixtures await
+FINALIZE evidence and do not establish live client or Telegram behavior.
 
 ## Interaction rules acceptance
 

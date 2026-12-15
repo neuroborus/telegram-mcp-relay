@@ -576,9 +576,14 @@ require a current claim and fresh admission against an active grant.
 
 The host consumes a matching successful MCP response once for the fingerprinted effect.
 An uncertain admission response gives no dispatch authority. Recovery must reconcile
-previous effects before admitting another attempt. The host owns the effect journal and
-executor. Relay's result carries verified scope and omits credentials, claim tokens and
-raw origin metadata. The host supplies an opaque workspace ID and retains its local paths.
+previous effects before admitting another attempt. The host shares a private intent
+journal and a lock keyed by session, reply and action across workspace workers. Persist
+the exact approved intent before admission and hold the lock through durable outcome
+recording. Recovery waits for executor quiescence, records proven completed effects
+even after consent is lost, requires fresh admission before retrying a proven unexecuted
+effect and stops on uncertainty. Relay's result carries verified scope and omits credentials,
+claim tokens and raw origin metadata. The host supplies an opaque workspace ID and retains
+its local paths.
 
 ---
 
@@ -657,6 +662,14 @@ This is not an **event OR wait** switch. Both run in parallel.
 foreground before ending the turn. The bridge cannot wake a paused, unloaded or idle host.
 Arm the bounded wait while the caller is executing. Use `telegram_inbox` on resume to recover
 late replies, without periodic polling.
+
+For an explicitly authorized longer monitoring period, the host saves the overall deadline
+and outbound ID. Rearm the same route without resending only while the window remains
+open, or use supported notifications. The host fences handling at the deadline and on
+legacy MCP sends `notifications/cancelled` using the outstanding request ID and transport
+session. A racing claim can be saved for later recovery or allowed to expire. On resume,
+recover the inbox and reconcile known effects before repeating work. The
+[consumer example](../AGENT_POLICY.md#one-hour-monitoring-example) uses one hour.
 
 **Client timeout caveat:** Document client tool deadlines greater than the relevant send/upload
 budget **plus** the configured wait budget for asks or sends that include waiting.
@@ -1160,7 +1173,8 @@ this requirement revision does not change run-frozen contributor instructions or
   to 600 seconds. Events and the inbox remain available when waiting is disabled.
 - Use a background wait if the host supports it. Otherwise wait in the foreground before
   ending the turn. Allow client deadlines greater than the relevant send/upload plus wait
-  budget. Do not repeatedly rearm. Recover late replies with `telegram_inbox` on resume.
+  budget. Rearm a saved route only within an explicitly authorized monitoring period.
+  Recover late replies with `telegram_inbox` on resume.
 - For important decisions, blockers or prolonged main-channel silence during authorized work,
   proactively send a relevant concise status or focused question without spam or unnecessarily
   interrupting safe work. Arm waiting whenever a response is wanted. An explicit

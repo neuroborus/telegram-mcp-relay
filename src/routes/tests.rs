@@ -1,8 +1,9 @@
 use super::*;
 use std::{
     fs,
+    io::Write,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use rmcp::{
@@ -24,10 +25,14 @@ use crate::repositories::Database;
 mod ask;
 #[path = "attachments.rs"]
 mod attachments;
+#[path = "deadline.rs"]
+mod deadline;
 #[path = "delegation.rs"]
 mod delegation;
 #[path = "guidance.rs"]
 mod guidance;
+#[path = "host_effects.rs"]
+mod host_effects;
 #[path = "inbox.rs"]
 mod inbox;
 #[path = "legacy.rs"]
@@ -49,6 +54,29 @@ fn message(method: &str) -> Value {
     json!({"jsonrpc":"2.0", "id":7, "method":method, "params":{"_meta":{
         "io.modelcontextprotocol/protocolVersion":VERSION,
         "io.modelcontextprotocol/clientCapabilities":{}}}})
+}
+
+// Synthetic host records have one writer at a time in their private fixture directory.
+fn save_private(path: &Path, value: &impl serde::Serialize) {
+    write_private(path, &serde_json::to_vec(value).unwrap());
+}
+
+fn write_private(path: &Path, bytes: &[u8]) {
+    let staging = path.with_extension("tmp");
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&staging)
+        .unwrap();
+    file.write_all(bytes).unwrap();
+    file.sync_all().unwrap();
+    fs::rename(staging, path).unwrap();
+    fs::File::open(path.parent().unwrap())
+        .unwrap()
+        .sync_all()
+        .unwrap();
 }
 
 struct Fixture {

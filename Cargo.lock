@@ -1462,6 +1462,7 @@ dependencies = [
 name = "telegram-mcp-relay"
 version = "0.2.0"
 dependencies = [
+ "aws-lc-rs",
  "futures-util",
  "getrandom 0.4.3",
  "http",

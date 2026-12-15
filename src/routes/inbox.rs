@@ -21,7 +21,7 @@ impl Http {
         serde_json::from_str(result["contents"][0]["text"].as_str().unwrap()).unwrap()
     }
 
-    async fn success(&self, name: &str, args: Value) -> Value {
+    pub(super) async fn success(&self, name: &str, args: Value) -> Value {
         let result = self.tool(name, args).await;
         assert_eq!(result["isError"], false, "{result}");
         result["structuredContent"].clone()

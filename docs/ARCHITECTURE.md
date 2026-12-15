@@ -299,6 +299,10 @@ through reconciliation and effect execution, consumes the matching response once
 the outcome. Revocation or rotation before the check denies admission. One already admitted
 operation can finish, and later effects require fresh admission. Response uncertainty grants
 no dispatch authority.
+The [host recovery fixture](TESTING.md#host-effect-and-monitoring-regressions) models shared
+private intent and an action lock that survives claim rotation. The instrumented executor
+records a synthetic commit state in a disposable workspace. The consuming host owns
+confinement, approvals, repository checks and actual execution.
 
 ## MCP registration and outbound tools
 
@@ -1096,7 +1100,8 @@ first-start acknowledgment and recovery. Version 7 names the configured start de
 reaction or threaded text), the explicit text override, failure without fallback and
 `start_acknowledgment_kind`. Version 8 adds the effective delegation capability, operator
 guidance and both consent controls when enabled. Version 9 adds effect preview and
-admission, with host approval, response binding and recovery rules. The HOST observations
+admission, with host approval, response binding and recovery rules. Version 10 explains
+host-owned monitoring deadlines, cancellation and executor recovery. The HOST observations
 below cover version 1.
 Standard rmcp 3.8.0 `ServerConfig` instructions expose a compact policy before tools through
 legacy initialization and modern discovery.

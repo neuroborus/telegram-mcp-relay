@@ -8,11 +8,11 @@ use crate::{
     services::{delegation::DelegationService, ingress::IngressService, unix_millis},
 };
 
-const HOST_TOKEN: &str = "synthetic-host-token-0123456789012345";
-const GRANT: &str = "telegram_grant_delegation";
-const REVOKE: &str = "telegram_revoke_delegation";
-const EFFECT: &str = "telegram_delegated_effect";
-const WORKSPACE: &str = "synthetic-workspace";
+pub(super) const HOST_TOKEN: &str = "synthetic-host-token-0123456789012345";
+pub(super) const GRANT: &str = "telegram_grant_delegation";
+pub(super) const REVOKE: &str = "telegram_revoke_delegation";
+pub(super) const EFFECT: &str = "telegram_delegated_effect";
+pub(super) const WORKSPACE: &str = "synthetic-workspace";
 const ORIGINAL: &str = "Save the approved answer. 📝";
 const FINGERPRINT: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -79,7 +79,7 @@ fn data(response: &Value, legacy: bool, error: bool) -> &Value {
     &result["structuredContent"]
 }
 
-fn grant_arguments(key: &str, expires_at: i64) -> Value {
+pub(super) fn grant_arguments(key: &str, expires_at: i64) -> Value {
     json!({
         "session_key":key,"chat_id":-101,"sender_user_id":7,"workspace_id":WORKSPACE,
         "edit_files":true,"local_commit":false,"expires_at":expires_at
@@ -258,7 +258,7 @@ async fn delegation_requires_both_credentials_and_public_discovery_matches_each_
             );
             let guidance = tool("telegram_guidance", json!({}), false).await;
             let report = data(&guidance, legacy, false);
-            assert_eq!(report["version"], 9);
+            assert_eq!(report["version"], 10);
             assert_eq!(report["capabilities"]["delegation_enabled"], enabled);
             let privileged = tool("telegram_guidance", json!({}), true).await;
             assert_eq!(report, data(&privileged, legacy, false));

@@ -48,7 +48,8 @@ Configure the client using [setup](SETUP.md).
   to 600 seconds. Events and the inbox remain available when waiting is disabled.
 - Use a background wait if the host supports it. Otherwise wait in the foreground before
   ending the turn. Allow client deadlines greater than the relevant send/upload plus wait
-  budget. Do not repeatedly rearm. Recover late replies with `telegram_inbox` on resume.
+  budget. Rearm the saved route only during an explicitly authorized monitoring period.
+  Recover late replies with `telegram_inbox` on resume.
 - For important decisions, blockers or prolonged main-channel silence during authorized work,
   proactively send a relevant concise status or focused question without spam or unnecessarily
   interrupting safe work. Arm waiting whenever a response is wanted. An explicit
@@ -96,7 +97,7 @@ Configure the client using [setup](SETUP.md).
 
 ## Implementation details for consumers
 
-`telegram_guidance({})` returns version 9 of its self-contained current policy plus `tools`,
+`telegram_guidance({})` returns version 10 of its self-contained current policy plus `tools`,
 `capabilities` and `limits`. It is read-only and available before registration. Descriptions
 request it first per conversation. The [enforcement and compatibility tables](../README.md#interaction-rules-and-compatibility)
 describe which behavior Relay enforces and which actions the agent must take. Guidance reports
@@ -138,6 +139,31 @@ A foreground wait suspends its caller. Continue authorized work concurrently onl
 host supports background calls. Active calls retain service deadlines beyond the five-minute
 transport idle expiry. After legacy transport state expires, initialize afresh and resume the
 private application session.
+
+### One-hour monitoring example
+
+1. If the user requests one hour of active monitoring, save the absolute end time, the private
+   session identity and the successful outbound message ID. Send the prompt once. Use a host
+   timer for the window and preserve the original deadline across interruptions.
+2. On legacy MCP, arm `telegram_wait` on the saved route. If the first default 600-second
+   wait expires, rearm that same route without resending. Use one bounded wait at a time
+   while the window remains open. On modern MCP a supported subscription can instead prompt
+   an inbox read within the window. Keep inbox reads resume- or notification-driven.
+3. Before handling a reply, check the deadline again. At the deadline, stop accepting
+   work for this window. On legacy MCP send `notifications/cancelled` with the outstanding
+   JSON-RPC `requestId` on the same transport session. A result can race cancellation.
+   Save any returned claim privately for later recovery or let its pre-processing lease expire.
+4. On resume, recover pending replies and inspect the saved inbox resource for processing
+   work. Reconcile ownership and known effects before repeating anything. If the saved
+   deadline has passed, do not rearm the monitor. A later authorized handling session can
+   recover the reply.
+
+The host must be able to remain active and to enforce its deadline, including cancelling a
+legacy wait if necessary. A foreground wait suspends the workflow that called it. Use a
+concurrent timer or cancellation support if the host provides it. If the host cannot sustain
+active monitoring, explain that limit. An event does not guarantee waking an idle host.
+
+### Claim, processing and completion recovery
 
 `telegram_inbox`, successful waited `telegram_ask`/`telegram_wait` and opted-in sends can return
 claims with stable `reply_id` and rotating `claim_token`. A resource snapshot contains no
@@ -198,11 +224,16 @@ manual copy. If intent or originality is unclear, require a fresh standalone req
 A local commit requires an explicit eligible request and separate grant permission.
 
 Use the [effect workflow](../README.md#preview-and-admit-a-delegated-effect) from the trusted
-host. Preview informs review. Keep exclusive reply/action ownership during reconciliation,
-final admission, dispatch and outcome recording, including across claim rotations. Apply
-host confinement, permissions, approvals and repository rules. After approvals and other
-blocking work, request final admission with the current claim and the fingerprint of the
-exact approved effect. Consume only the matching successful response, once, for that
-effect. An uncertain response gives no dispatch authority. After interruption, reconcile
-previous effects before any retry and obtain fresh admission for an effect that did not
-occur. Only admitted edits and local commits are in scope.
+host. Preview informs review. Share a private intent journal and an exclusive lock among
+workers for the workspace, keyed by session, reply ID and action. Keep that key across claim
+rotations. Hold ownership through reconciliation, final admission, dispatch, executor completion
+and durable outcome recording. If a coordinator stops, recovery waits until the executor can
+no longer dispatch or finish. Apply host confinement, permissions, approvals and repository rules.
+Record the approved fingerprint and the confined edit target with pre/post digests or the
+commit's expected parent, tree and subject before asking Relay to admit the effect. After
+approvals and other blocking work, request final admission with the current claim and the
+fingerprint of the exact approved effect. Consume the matching successful response once
+for that effect. An uncertain response gives no dispatch authority. After interruption, verify the
+actual file or commit state under the lock. Record a proven completed effect even after
+consent is lost. Retry only after establishing that the effect did not occur and obtaining
+fresh admission. Stop if the effect's outcome is uncertain.

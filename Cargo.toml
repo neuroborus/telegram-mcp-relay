@@ -32,6 +32,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 unicode-segmentation = { version = "1.13.3", default-features = false }
 
 [dev-dependencies]
+aws-lc-rs = { version = "1.19.0", default-features = false }
 tokio = { version = "1.54.1", default-features = false, features = ["io-util", "net", "sync", "test-util"] }
 
 [profile.release]

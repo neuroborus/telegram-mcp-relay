@@ -1,5 +1,7 @@
 //! Thin typed MCP tools and resources over shared durable services.
 
+#[cfg(test)]
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::{
     borrow::Cow,
     sync::{Arc, Mutex},
@@ -59,6 +61,8 @@ pub struct McpHandler {
     history: HistoryService,
     attachments: AttachmentService,
     delegation: DelegationService,
+    #[cfg(test)]
+    pub(crate) delegation_effect_clock: Option<Arc<AtomicI64>>,
     guidance: GuidanceResult,
     notifications: InboxNotifications,
     stopped: CancellationToken,
@@ -82,6 +86,8 @@ impl McpHandler {
             history: HistoryService::new(config)?,
             attachments: AttachmentService::new(database.clone(), telegram, config)?,
             delegation: DelegationService::new(&config.telegram),
+            #[cfg(test)]
+            delegation_effect_clock: None,
             guidance: guidance::snapshot(config, history_enabled),
             asks: AskService::new(database.clone(), outbound.clone(), &config.delivery)?,
             outbound,
@@ -305,6 +311,12 @@ impl McpHandler {
         request: DelegatedEffectRequest,
     ) -> Result<DelegatedEffectResult, AppError> {
         let database = self.database.lock().map_err(|_| AppError::StorageFailure)?;
+        #[cfg(test)]
+        if let Some(clock) = &self.delegation_effect_clock {
+            return self
+                .delegation
+                .check_effect(&database, request, clock.load(Ordering::Relaxed));
+        }
         self.delegation
             .check_effect(&database, request, unix_millis()?)
     }

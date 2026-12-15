@@ -23,7 +23,7 @@ async fn call(http: &Http, transport: Option<&str>, name: &str, args: Value) -> 
     tool_data(response)
 }
 
-fn tool_data(response: Value) -> Value {
+pub(super) fn tool_data(response: Value) -> Value {
     assert!(response.get("error").is_none(), "{response}");
     assert_eq!(response["result"]["isError"], false, "{response}");
     response["result"]["structuredContent"].clone()
