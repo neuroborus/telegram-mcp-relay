@@ -312,7 +312,7 @@ impl Database {
     }
 }
 
-struct OwnedReply {
+pub(super) struct OwnedReply {
     status: ProcessingStatus,
     update_id: i64,
     message_id: i64,
@@ -321,7 +321,7 @@ struct OwnedReply {
     start_ack_bytes: u64,
 }
 
-fn owned_reply(
+pub(super) fn owned_reply(
     connection: &Connection,
     session_key: &str,
     reply_id: &str,

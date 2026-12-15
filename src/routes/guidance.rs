@@ -84,7 +84,7 @@ async fn current_guidance_is_read_only_self_contained_and_never_enforces_a_hands
         )
         .await;
     let report = modern["result"]["structuredContent"].clone();
-    assert_eq!(report["version"], 8);
+    assert_eq!(report["version"], 9);
     let inventory: Vec<Value> = catalog
         .as_array()
         .unwrap()
@@ -216,7 +216,7 @@ async fn guidance_names_the_configured_start_acknowledgment() {
         let handler = telegram.handler(&fixture);
         let mut http = fixture.serve(handler.clone(), None).await;
         let report = http.tool("telegram_guidance", json!({})).await["structuredContent"].clone();
-        assert_eq!(report["version"], 8);
+        assert_eq!(report["version"], 9);
         let instructions = report["instructions"].to_string();
         assert!(instructions.contains(expected), "{mode:?}");
         assert!(!instructions.contains(absent), "{mode:?}");

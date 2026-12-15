@@ -2,13 +2,24 @@
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
-use super::Database;
+use super::{Database, processing::owned_reply};
 use crate::error::AppError;
 
 pub(crate) struct DelegationScope {
     pub chat_id: i64,
     pub sender_user_id: u64,
     pub workspace_id: String,
+    pub edit_files: bool,
+    pub local_commit: bool,
+}
+
+pub(crate) struct DelegatedReply {
+    pub text: String,
+    pub telegram_message_id: i64,
+    pub telegram_chat_id: i64,
+    pub sender_user_id: u64,
+    pub generation: i64,
+    pub expires_at: i64,
     pub edit_files: bool,
     pub local_commit: bool,
 }
@@ -118,5 +129,47 @@ impl Database {
             [session_key],
         )?;
         Ok(changed != 0)
+    }
+
+    /// The caller holds the shared guard through the claim, grant and policy checks.
+    pub(crate) fn delegated_reply(
+        &self,
+        session_key: &str,
+        reply_id: &str,
+        claim_token: &str,
+        workspace_id: &str,
+        now: i64,
+    ) -> Result<DelegatedReply, AppError> {
+        owned_reply(&self.connection, session_key, reply_id, claim_token, now)?;
+        self.connection
+            .query_row(
+                "SELECT reply.text_or_caption, reply.telegram_message_id, reply.telegram_chat_id,
+                        reply.delegation_sender_user_id, grant.generation, grant.expires_at,
+                        grant.edit_files, grant.local_commit
+                 FROM replies AS reply
+                 JOIN sessions AS session ON session.session_key = reply.session_key
+                 JOIN temp.delegation_grants AS grant ON grant.session_key = reply.session_key
+                     AND grant.generation = reply.delegation_generation
+                     AND grant.chat_id = reply.telegram_chat_id
+                     AND grant.sender_user_id = reply.delegation_sender_user_id
+                 WHERE reply.reply_id = ?1 AND reply.session_key = ?2 AND grant.workspace_id = ?3
+                     AND session.expires_at > ?4 AND grant.expires_at > ?4
+                     AND reply.text_or_caption IS NOT NULL AND reply.attachment_metadata_json IS NULL",
+                (reply_id, session_key, workspace_id, now),
+                |row| {
+                    Ok(DelegatedReply {
+                        text: row.get(0)?,
+                        telegram_message_id: row.get(1)?,
+                        telegram_chat_id: row.get(2)?,
+                        sender_user_id: row.get(3)?,
+                        generation: row.get(4)?,
+                        expires_at: row.get(5)?,
+                        edit_files: row.get(6)?,
+                        local_commit: row.get(7)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or(AppError::DelegationForbidden)
     }
 }

@@ -25,12 +25,13 @@ use crate::{
     config::Config,
     domain::outbound::prepare_body,
     dto::{
-        AckRequest, AckResult, AskRequest, AskResult, AskStatus, GetAttachmentRequest,
-        GetAttachmentResult, GrantDelegationRequest, GrantDelegationResult, GuidanceProtocol,
-        GuidanceRequest, GuidanceResult, GuidanceTool, HistoryRequest, HistoryResult, InboxRequest,
-        InboxResult, ProcessingRequest, ProcessingResult, RegisterRequest, RegisterResult,
-        RevokeDelegationRequest, RevokeDelegationResult, SendFileRequest, SendRequest, SendResult,
-        WaitRequest, WaitResult, WaitStatus,
+        AckRequest, AckResult, AskRequest, AskResult, AskStatus, DelegatedEffectRequest,
+        DelegatedEffectResult, GetAttachmentRequest, GetAttachmentResult, GrantDelegationRequest,
+        GrantDelegationResult, GuidanceProtocol, GuidanceRequest, GuidanceResult, GuidanceTool,
+        HistoryRequest, HistoryResult, InboxRequest, InboxResult, ProcessingRequest,
+        ProcessingResult, RegisterRequest, RegisterResult, RevokeDelegationRequest,
+        RevokeDelegationResult, SendFileRequest, SendRequest, SendResult, WaitRequest, WaitResult,
+        WaitStatus,
     },
     error::{AppError, TelegramError},
     repositories::{Database, InboxNotifications},
@@ -46,6 +47,7 @@ mod inbox;
 mod subscriptions;
 
 const GRANT_DELEGATION: &str = "telegram_grant_delegation";
+const DELEGATED_EFFECT: &str = "telegram_delegated_effect";
 
 /// Agent sessions live in SQLite, independently of HTTP connections or SDK handlers.
 pub struct McpHandler {
@@ -297,6 +299,15 @@ impl McpHandler {
         let revoked = database.revoke_delegation(&request.session_key)?;
         Ok(RevokeDelegationResult { revoked })
     }
+
+    fn delegated_effect(
+        &self,
+        request: DelegatedEffectRequest,
+    ) -> Result<DelegatedEffectResult, AppError> {
+        let database = self.database.lock().map_err(|_| AppError::StorageFailure)?;
+        self.delegation
+            .check_effect(&database, request, unix_millis()?)
+    }
 }
 
 impl ServerHandler for McpHandler {
@@ -453,15 +464,21 @@ impl ServerHandler for McpHandler {
                     result = self.attachments.download(request) => tool_result(result),
                 }
             }
-            GRANT_DELEGATION | REVOKE_DELEGATION
+            GRANT_DELEGATION | REVOKE_DELEGATION | DELEGATED_EFFECT
                 if self.guidance.capabilities.delegation_enabled =>
             {
                 if !HostAuthority::verified(&context.extensions) {
                     tool_result::<()>(Err(AppError::DelegationForbidden))
-                } else if request.name == GRANT_DELEGATION {
-                    tool_result(self.grant_delegation(arguments(&request)?))
                 } else {
-                    tool_result(self.revoke_delegation(arguments(&request)?))
+                    match request.name.as_ref() {
+                        GRANT_DELEGATION => {
+                            tool_result(self.grant_delegation(arguments(&request)?))
+                        }
+                        REVOKE_DELEGATION => {
+                            tool_result(self.revoke_delegation(arguments(&request)?))
+                        }
+                        _ => tool_result(self.delegated_effect(arguments(&request)?)),
+                    }
                 }
             }
             _ => return Err(ErrorData::invalid_params("Unknown tool", None)),
@@ -502,6 +519,8 @@ fn tools(delegation_enabled: bool) -> Vec<Tool> {
                 .with_input_schema::<GrantDelegationRequest>().with_output_schema::<GrantDelegationResult>(),
             Tool::new(REVOKE_DELEGATION, "Operator-only. Remove the grant present for an existing Relay session. Requires both protected HTTP credentials. Returns revoked=false when no grant record remains. Serialize consent changes and establish that any earlier uncertain grant request can no longer execute before relying on revocation.", serde_json::Map::new())
                 .with_input_schema::<RevokeDelegationRequest>().with_output_schema::<RevokeDelegationResult>(),
+            Tool::new(DELEGATED_EFFECT, "Operator-only. Requires both protected HTTP credentials. Preview current claimed original text and grant scope for one named action. After verifying the explicit request, obtaining host approvals and finishing other blocking work, hold exclusive reply/action ownership and request admit with the exact approved effect fingerprint. Match a successful response to that call and fingerprint and consume it once. An uncertain response gives no dispatch authority. Every later effect needs fresh admission. The host enforces confinement, permissions and repository rules. A local commit also requires an explicit standalone commit request and separate grant permission.", serde_json::Map::new())
+                .with_input_schema::<DelegatedEffectRequest>().with_output_schema::<DelegatedEffectResult>(),
         ]);
     }
     for tool in &mut catalog {

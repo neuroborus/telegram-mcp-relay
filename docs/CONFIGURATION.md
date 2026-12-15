@@ -41,8 +41,8 @@ an incomplete private file requiring operator removal. No parent directories are
 ## Session delegation
 
 `server.delegation_token_file` is omitted by default. Set it to an absolute path or a path
-beginning with `~/` to enable the grant and revoke tools. The ordinary MCP bearer must also
-be configured. Generate an independent random value and provision it in a protected
+beginning with `~/` to enable the delegation controls and effect admission. Also configure
+the ordinary MCP bearer. Generate an independent random value and provision it in a protected
 secret file owned by the daemon's effective user, using the Unix requirements and bearer
 alphabet above.
 Relay requires the two values to differ and never generates or repairs the host secret.

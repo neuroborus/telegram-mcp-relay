@@ -86,6 +86,60 @@ pub struct RevokeDelegationResult {
     pub revoked: bool,
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "rmcp::schemars")]
+pub enum DelegationAction {
+    EditFiles,
+    LocalCommit,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "rmcp::schemars")]
+pub enum DelegationOperation {
+    Preview,
+    Admit,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct DelegatedEffectRequest {
+    pub session_key: String,
+    pub reply_id: String,
+    pub claim_token: String,
+    /// Opaque host-mapped workspace identifier.
+    pub workspace_id: String,
+    /// One separately granted action in the workspace.
+    pub action: DelegationAction,
+    /// Preview the current scope or admit one approved effect for immediate host dispatch.
+    pub operation: DelegationOperation,
+    /// Required for admission. Omit or pass null for preview. Supply 64 lowercase hexadecimal
+    /// digits identifying the exact approved effect. Keep effect contents and paths on the host.
+    #[schemars(length(equal = 64), regex(pattern = "^[0-9a-f]{64}$"))]
+    pub effect_fingerprint: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct DelegatedEffectResult {
+    pub operation: DelegationOperation,
+    pub action: DelegationAction,
+    pub reply_id: String,
+    pub telegram_message_id: i64,
+    pub telegram_chat_id: i64,
+    pub sender_user_id: u64,
+    pub workspace_id: String,
+    pub text: String,
+    pub generation: i64,
+    /// Grant expiry in Unix milliseconds. The reply and claim have independent lifetimes.
+    pub expires_at: i64,
+    /// Echoed only on a successful admission. Use it with the matching MCP response once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect_fingerprint: Option<String>,
+}
+
 /// Nonsecret effective ceilings/budgets, including configured values for disabled features.
 #[derive(Clone, Serialize, JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]

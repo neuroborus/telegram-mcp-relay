@@ -649,11 +649,12 @@ pub(crate) fn assert_tool_catalog(catalog: &Value) {
 
 pub(super) fn assert_catalog_with_delegation(catalog: &Value, delegation: bool) {
     use crate::dto::{
-        AckRequest, AckResult, AskRequest, AskResult, GetAttachmentRequest, GetAttachmentResult,
-        GrantDelegationRequest, GrantDelegationResult, GuidanceRequest, GuidanceResult,
-        HistoryRequest, HistoryResult, InboxRequest, InboxResult, ProcessingRequest,
-        ProcessingResult, RegisterRequest, RegisterResult, RevokeDelegationRequest,
-        RevokeDelegationResult, SendFileRequest, SendRequest, SendResult, WaitRequest, WaitResult,
+        AckRequest, AckResult, AskRequest, AskResult, DelegatedEffectRequest,
+        DelegatedEffectResult, GetAttachmentRequest, GetAttachmentResult, GrantDelegationRequest,
+        GrantDelegationResult, GuidanceRequest, GuidanceResult, HistoryRequest, HistoryResult,
+        InboxRequest, InboxResult, ProcessingRequest, ProcessingResult, RegisterRequest,
+        RegisterResult, RevokeDelegationRequest, RevokeDelegationResult, SendFileRequest,
+        SendRequest, SendResult, WaitRequest, WaitResult,
     };
     use rmcp::{model::Tool, schemars::JsonSchema};
 
@@ -732,6 +733,19 @@ pub(super) fn assert_catalog_with_delegation(catalog: &Value, delegation: bool) 
                     "telegram_revoke_delegation",
                 ),
                 json!(["session_key"]),
+            ),
+            (
+                schema::<DelegatedEffectRequest, DelegatedEffectResult>(
+                    "telegram_delegated_effect",
+                ),
+                json!([
+                    "session_key",
+                    "reply_id",
+                    "claim_token",
+                    "workspace_id",
+                    "action",
+                    "operation"
+                ]),
             ),
         ]);
     }

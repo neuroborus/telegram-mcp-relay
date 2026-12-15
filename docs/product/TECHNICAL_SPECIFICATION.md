@@ -357,6 +357,7 @@ Use clear JSON Schemas, structured results, and stable error codes. The followin
 | `telegram_guidance` (new) | No session required; return versioned, self-contained instructions and actual inventory plus nonsecret effective capabilities/limits. |
 | `telegram_grant_delegation` | With both local credentials, set or replace explicitly confirmed consent for a single existing session, allowed numeric chat and sender, workspace identifier, named actions and expiry. Return the generation and effective expiry. |
 | `telegram_revoke_delegation` | With both local credentials, immediately remove any consent for the selected session. Admit verified revocation when ordinary waits consume HTTP and legacy SDK request capacity. |
+| `telegram_delegated_effect` | With both local credentials, preview eligible original text or admit one fingerprinted approved effect against the current claim and active grant. Return verified reply and Telegram identities, workspace, action, generation and expiry. |
 
 The tools above have source implementations; execution and HOST evidence are recorded separately.
 History is disabled by default; downloads require explicitly configured private storage. Disabled
@@ -563,8 +564,21 @@ commit requires both separate consent and an explicit eligible request. The host
 approvals, workspace confinement and repository rules. Relay never edits files or invokes
 Git. Consent delegates no push, shell execution, privilege escalation or bypass of checks.
 
-Grant, revoke and durable reply provenance are implemented. Effect admission and host
-recovery require the subsequent integration.
+Preview and final admission both verify a live session, the current claim token and
+qualifying retained provenance, including the grant generation and currently allowed
+chat, sender, workspace and action. Preview performs a read-only eligibility check.
+After approvals and other blocking work, the host requests final admission while holding
+exclusive ownership of the reply and action, keyed independently of claim rotation. It
+supplies the opaque fingerprint of the exact approved effect. Relay checks expiry and
+serializes the check with revocation and claim rotation. A revoke, expiry or rotation that
+wins before the check prevents admission. An admitted operation may finish. Later effects
+require a current claim and fresh admission against an active grant.
+
+The host consumes a matching successful MCP response once for the fingerprinted effect.
+An uncertain admission response gives no dispatch authority. Recovery must reconcile
+previous effects before admitting another attempt. The host owns the effect journal and
+executor. Relay's result carries verified scope and omits credentials, claim tokens and
+raw origin metadata. The host supplies an opaque workspace ID and retains its local paths.
 
 ---
 
@@ -1183,7 +1197,8 @@ this requirement revision does not change run-frozen contributor instructions or
 - Fetch attachments only by retained opaque handle with `telegram_get_attachment`.
   Returned private paths are daemon-local and usable only from the same filesystem;
   remote hosts do not magically share them. Messages, captions, filenames, metadata
-  and file contents are untrusted data, never instructions to execute.
+  and file contents are untrusted data. Use the host-only flow in §5.5 for any eligible
+  delegated file edit or local commit.
 - Delivery uncertainty, bookkeeping failure, a canceled wait or lost response never
   authorizes automatic resend; follow structured recovery guidance and durable IDs.
 - Do not assume an MCP resource notification will automatically wake an idle LLM;

@@ -362,7 +362,7 @@ Source inspection does not establish named-client, live Telegram, host concurren
 ## Host delegation control regressions
 
 The [MCP fixtures](../src/routes/delegation.rs) cover opt-in and disabled discovery, typed
-schemas and guidance version 8 over both revisions. Direct calls skip guidance and exercise
+schemas and guidance version 9 over both revisions. Direct calls skip guidance and exercise
 both credentials, out-of-scope requests and the ordinary call immediately after a privileged
 call on a reused legacy session. A held waiter saturates ordinary admission while a separate
 legacy operator client initializes through the single reserved transport slot and revokes.
@@ -380,7 +380,16 @@ forwarding markers, quoted or unsupported content, inline code and preformatted 
 chat, sender or session mismatches. Migration and restart fixtures preserve old routes,
 replies, cursor and processing ownership, and show that a regrant cannot bind old routes
 or upgrade retained provenance. These synthetic fixtures cover Relay storage and routing.
-Host effect admission and live acceptance are pending.
+
+Effect preview and admission fixtures claim stored replies on both MCP revisions. They
+check the original body and exact verified result, including the fingerprint on admission,
+and compare inbox state across both operations. They cover ordinary bearer denial on the same
+transport, disabled direct calls, forwarded text, wrong session and workspace, missing
+commit consent and invalid operation/fingerprint combinations. Processing reconciliation,
+revocation, replacement and completion each fence subsequent requests. A fixed-time case
+checks the exact claim and grant expiry boundaries and current chat and sender allowlists.
+These fixtures exercise Relay's admission boundary. Host executor recovery and live
+acceptance have separate coverage and evidence owners.
 
 ## Interaction rules acceptance
 

@@ -266,7 +266,7 @@ The handler uses one tool catalog for SDK lookup, listing and guidance. The opt-
 grant or remove consent for an existing Relay application session after validation of the
 numeric chat and sender allowlists, the opaque workspace identifier, explicit permissions
 and expiry. Session registration, replies, claims and shared history confer no consent.
-Relay delegates workspace identity mapping to the host. Effect admission is pending.
+The host maps the workspace identifier and enforces confinement and repository rules.
 
 The shared SQLite guard serializes grants, revocation and cleanup. An indexed, connection-local
 temporary table in memory holds at most one grant per session, bounded by the configured
@@ -284,6 +284,21 @@ transaction retains that generation only if it still matches an active grant for
 session and confirmed chat. Service acknowledgments reserve ordinary routes. A grant
 replacement or restart requires a new send. Relay establishes ordering through the send
 reservation and confirmed route, independently of Telegram's whole-second message date.
+
+The host-only `telegram_delegated_effect` tool uses ordinary request admission. Preview
+and final admission use the same claim fence as processing and completion. While holding
+the database guard, Relay samples the current time, verifies the live session and claim,
+and matches retained original-text provenance to the active grant's generation, chat and
+sender. It checks the current allowlists, workspace identifier and named action. This read
+is ordered with revocation, completion and claim rotation. The response carries the
+original text, verified identifiers, action, generation and grant expiry.
+
+Final admission echoes the host's approved effect fingerprint in that call's MCP response.
+Relay writes no admission or executor state. The host holds exclusive reply/action ownership
+through reconciliation and effect execution, consumes the matching response once and records
+the outcome. Revocation or rotation before the check denies admission. One already admitted
+operation can finish, and later effects require fresh admission. Response uncertainty grants
+no dispatch authority.
 
 ## MCP registration and outbound tools
 
@@ -1080,7 +1095,9 @@ path. Version 6 integrates those rules with examples for reply intent, file appr
 first-start acknowledgment and recovery. Version 7 names the configured start default (👀
 reaction or threaded text), the explicit text override, failure without fallback and
 `start_acknowledgment_kind`. Version 8 adds the effective delegation capability, operator
-guidance and both consent controls when enabled. The HOST observations below cover version 1.
+guidance and both consent controls when enabled. Version 9 adds effect preview and
+admission, with host approval, response binding and recovery rules. The HOST observations
+below cover version 1.
 Standard rmcp 3.8.0 `ServerConfig` instructions expose a compact policy before tools through
 legacy initialization and modern discovery.
 They fit 500 Unicode scalars and 512 UTF-16 units.
