@@ -127,7 +127,8 @@ exact `🔧 ` framing, known-ID suppression and lost-ID recognition of both new 
 The bounded Python mock now accepts the ordered `caption_entities` part and validates native
 span boundaries without buffering documents. The accepted composition C6 above covers the
 original cases. The current sources define the required project line for text, questions and
-captions, with the same final limits. Live rendering remains unverified.
+captions, with the same final limits. The user confirmed live rendering in the
+[2026-12-15 guidance-v7 observation](MEASUREMENTS.md#2026-12-15-live-codex-and-telegram-observation).
 
 The RELAY-003/004 cases in `src/routes/tools.rs` exercise registration and recovery without
 fetching guidance on both MCP revisions. They cover blank and placeholder titles, path prefixes
@@ -188,10 +189,10 @@ captions and questions, including the native caption limit. The modern boundary 
 check the maximum accepted lengths.
 
 The [interaction acceptance record](#interaction-rules-acceptance) records their C1–C6 results.
-The composition baseline covers its original fixtures.
-After DONE and workspace release, the supervising operator owns pending HOST acceptance of
-formatted output in a real agent workflow. The resource probe driver caption
-`Synthetic near-limit upload.` is unchanged by default Markdown.
+The composition baseline covers its original fixtures. The resource probe driver caption
+`Synthetic near-limit upload.` is unchanged by default Markdown. The user confirmed Markdown
+and explicit plain rendering in the
+[2026-12-15 Codex workflow](MEASUREMENTS.md#2026-12-15-live-codex-and-telegram-observation).
 
 ## After-send wait regressions
 
@@ -213,8 +214,9 @@ The modern disconnect regression waits for admission before closing the socket, 
 that the slot is available and the late reply stays pending. The legacy cancellation regression
 holds Telegram's document response until MCP work admission is released, then checks that the
 route commits without arming a waiter or resending. The
-[interaction acceptance record](#interaction-rules-acceptance) records their execution. Real-agent
-acceptance remains operator-owned after DONE and workspace release.
+[interaction acceptance record](#interaction-rules-acceptance) records their execution. The on-time
+file approval and explicit timeout with late-reply recovery were observed in the
+[2026-12-15 Codex workflow](MEASUREMENTS.md#2026-12-15-live-codex-and-telegram-observation).
 
 ## History storage regressions
 
@@ -306,10 +308,10 @@ cover an allocation above the revised ceiling, exact logical quota with
 `max_total_bytes == max_file_bytes`, completed payload accounting, disk headroom including
 pending reservations, inode and file-count limits, and concurrency. The synthetic calculation
 requires no ext4 mount. The [interaction acceptance record](#interaction-rules-acceptance)
-records the passing full workspace suite. The [ext4 HOST trials](MEASUREMENTS.md#2026-12-15-host-observation)
-verified retrieval of the sampled inode in both attempts. Both allocations equaled the old
-ceiling. Acceptance still requires an allocation above the old ceiling and within the revised
-reservation on the same ext4 inode that MCP returns.
+records the passing full workspace suite. The
+[controlled ext4 HOST reproduction](MEASUREMENTS.md#2026-12-15-controlled-ext4-reproduction)
+verified retrieval on the same inode when the measured allocation exceeded the old ceiling
+and fit the revised reservation.
 
 ### RELAY-002 local Bot API downloads
 
@@ -326,7 +328,7 @@ The [attachment MCP fixture](../src/routes/attachments.rs) retrieves one byte fr
 local root on both protocol revisions without Telegram credentials. It rejects a file larger
 than its retained reservation when getFile omits the size. The
 [interaction acceptance record](#interaction-rules-acceptance) records C1–C6 for the integrated
-result. The [pending HOST trial](MEASUREMENTS.md#pending-relay-host-acceptance-trials) requires
+result. The [pending HOST trial](MEASUREMENTS.md#relay-002--live-local-bot-api-download) requires
 an authorized live local Bot API transfer through MCP of at least 1 GiB with integrity, Relay
 peak RSS, separate upstream and private storage measurements, and ownership and cleanup evidence.
 
@@ -431,11 +433,12 @@ synthetic fixtures. Live client and Telegram trials remain separate.
 | Executed synthetic composition baseline | The [accepted baseline](#agent-experience-composition-validation) ran the original daemon cases with ordinary MCP HTTP clients, an isolated synthetic Telegram peer and both protocol revisions. Its C6 and locked release results cover those baseline cases. |
 | Executed locked release builds | On the Rust source at `e3c7fab523fd2c485cb842e16ecec388438698f4`, the operator ran the two locked release builds after the integration commit. `cargo build --locked --release --bin telegram-mcp-relay` and `cargo build --locked --release --example resource_probe` both exited 0 outside Runner. They are not Runner C11/C12 receipts. |
 | Executed RELAY-001–007 integration | Run `1e2601a4-8210-41b3-a961-ab53a6d08e6e` reached DONE at revision 229 for `e3c7fab523fd2c485cb842e16ecec388438698f4`, with accepted FINALIZE at revision 201 and reviewer confirmation at revision 210 bound to finalized/reviewed fingerprint `d0232e890221`. The accepted FINALIZE covers C1–C3 for repository, whitespace and formatting and C4–C6 for Clippy, rustdoc and the full locked workspace suite through the Runner-trusted aliases. The suite exercises both MCP protocol revisions against the synthetic peer. The release commands have separate operator results above. |
-| Executed processing-start reaction revision | Run `f9f4a219-84e5-44d4-9abe-e042b3454d4e` reached DONE at public revision 383 with one implementation commit, `51231f929c4d5575b748470fe592dcf5fabb12a8`. Its successful FINALIZE at revision 339 and independent reviewer confirmation at revision 348 accepted the synthetic reaction-default, threaded-text and version 7 guidance cases. This is synthetic Runner evidence; no live Telegram trial belongs to this revision. |
+| Executed processing-start reaction revision | Run `f9f4a219-84e5-44d4-9abe-e042b3454d4e` reached DONE at public revision 383 with one implementation commit, `51231f929c4d5575b748470fe592dcf5fabb12a8`. Its successful FINALIZE at revision 339 and independent reviewer confirmation at revision 348 accepted the synthetic reaction-default, threaded-text and version 7 guidance cases. |
 | Executed locked release builds at `51231f9` | After that commit, `cargo build --locked --release --bin telegram-mcp-relay` and `cargo build --locked --release --example resource_probe` both passed in the supervising shell. These separate shell builds are not Runner receipts or C11/C12 results. |
 | Executed RELAY-008 delegation and monitoring | The supervisor observed FINALIZE at revision 1021 and independent terminal confirmation at revision 1030 for the integrated Rust candidate at `40801a6`. FINALIZE covered the full locked workspace suite and both locked release builds. The synthetic fixtures used a disposable workspace, a test clock and an instrumented commit executor. Independent run `d5ca3fd1-575b-4d7a-88a6-0b94cc2c8be3` reached DONE at revision 1227 with five verified commits through `b05bc41`. The documentation step at `b05bc41` recorded fingerprint `a58004bb55a4` for both FINALIZE and review. |
 | Current synthetic coverage | The [daemon composition test](../src/app/tests/extended.rs) uses both protocol revisions without fetching guidance. It exercises display repair under the same identity, effect-free Markdown rejection and explicit plain recovery, formatted file approval, timeout and late inbox recovery, known-ID catch-up, stale-token rejection, one start acknowledgment per reply, token-free resource reads of started replies and explicit completion. [After-send wait cases](#after-send-wait-regressions) cover on-time file approval and recovery after post-send wait admission failure. The [ext4 accounting regression](#relay-001-download-reservation-accounting) models the extra allocation block deterministically. The RELAY-001–007 C6 result covers the integration with the threaded default at `e3c7fab`. The processing-start reaction row covers the 👀 default and explicit or configured threaded text at `51231f9`. |
-| Pending operator HOST acceptance | Follow the [three HOST trial procedures](MEASUREMENTS.md#pending-relay-host-acceptance-trials) after DONE and workspace release. Record a same-inode MCP download crossing the old ext4 ceiling, an authorized live local Bot API transfer of at least 1 GiB, and a named-client workflow showing rendering, a violation before guidance, an explicit wait, on-time and late replies, file approval, visible processing start, durable recovery and separate completion without resend. |
+| Executed RELAY-001 and RELAY-005/006/007 HOST acceptance | The [controlled ext4 trial](MEASUREMENTS.md#2026-12-15-controlled-ext4-reproduction) verified retrieval of the same inode with an allocation above the old ceiling and within the revised reservation. The [live Codex and Telegram trial](MEASUREMENTS.md#2026-12-15-live-codex-and-telegram-observation) covered the guidance-v7 deployment and verified required-field rejection before guidance, rendering, explicit waiting, on-time and late replies, file approval, visible processing starts, and durable recovery and completion without a resend. |
+| Pending RELAY-002 HOST acceptance | The [synthetic 1 GiB MCP trial](MEASUREMENTS.md#2026-12-15-synthetic-1-gib-mcp-transfer) verified streaming, integrity, memory use and retirement. The [live local Bot API trial](MEASUREMENTS.md#relay-002--live-local-bot-api-download) still requires a dedicated test upstream and an incoming file of at least 1 GiB. A dedicated live deployment is unavailable. |
 
 The integration plan assigned C1–C3 and C11/C12 to Worker FINALIZE and C4–C6 to the
 selected Runner-trusted commands. The synthetic accounting case and the HOST ext4 download
@@ -766,8 +769,9 @@ establish a passing test outcome, real Codex discovery, live Telegram operation 
 resource measurements. After Runner DONE and ownership retirement, the coordinator separately
 [recorded](MEASUREMENTS.md#agent-experience-host-acceptance) fresh eleven-tool Codex metadata
 discovery and bounded real HTTP/Telegram/file probes. That trial made no model turn, and the
-resumed model still cached seven tools; live asks/subscription events, model concurrency and
-independent visual rendering remain unverified.
+resumed model still cached seven tools. The user later confirmed rendering and exercised a live
+ask in the [2026-12-15 guidance-v7 trial](MEASUREMENTS.md#2026-12-15-live-codex-and-telegram-observation).
+Live subscription events and model concurrency remain unverified.
 
 `routes::tests::tools` exercises the real shared handler through separate modern MCP HTTP
 requests and a separate synthetic Bot API. It covers typed input/output discovery, stable

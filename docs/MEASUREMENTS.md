@@ -261,13 +261,13 @@ identity. Post-release contributor guidance/navigation and public evidence chang
 own documentation/skill checks and selected-mode review/confirmation before authorized commit
 and whole-task publication; they do not inherit checks from the completed product run.
 
-## Pending Relay HOST acceptance trials
+## Relay HOST acceptance trials
 
-The supervising operator owns these trials after Runner reaches DONE and releases workspace
-ownership. Run the isolated RELAY-001 trial where supported. RELAY-002 and RELAY-005/006/007
-require scoped authorization for the test bot, chat, sender and live sends. Use separate test
-processes and state. Installation, migration of a deployed poller and changes to production
-configuration or storage are outside these trials.
+The dated observations satisfy RELAY-001 and RELAY-005/006/007. The supervising operator owns
+the remaining RELAY-002 live trial after Runner reaches DONE and releases workspace ownership.
+A dedicated live local Bot API deployment is unavailable. The trial requires an authorized bot,
+chat and sender and separate test processes and state. Installation, migration of a deployed
+poller and changes to production configuration or storage are outside these trials.
 
 Save the date, Relay source commit, executable SHA-256 and build profile, toolchain, protocol
 revision, settings relevant to the trial, and result or exact blocker in the ignored task
@@ -390,7 +390,21 @@ omitted `[files].allowed_roots`. The two corrected attempts used the separate pr
 directory. Both verified successful MCP retrieval, matching device and inode for the sampled
 file, and retirement of the owned file. On ext4 with 4,096-byte allocation units, both measured
 20,000,768 bytes against a 20,000,000-byte logical reservation and a 20,086,784-byte revised
-disk reservation. Both allocations equaled the old ceiling, so RELAY-001 remains pending.
+disk reservation. Both allocations equaled the old ceiling, leaving acceptance pending at the
+end of that trial.
+
+#### 2026-12-15 controlled ext4 reproduction
+
+The operator used the locked release probe from source `433946e1174a894f89ba2d7e0c844ef23c5271b5`,
+SHA-256 `e71f76671ff91fe7ac7e4983d5facb42fdd99f97ee3fa5fafe07d76b16fe5a65`, over MCP 2026-07-28
+with a separate synthetic loopback peer. A tracer paused the isolated probe before preallocation
+so the operator could lay out disjoint extents on its fresh unnamed file. Relay then performed
+its normal allocation, synchronization and accounting. The host sampled 20,004,864 allocated
+bytes on ext4 before the peer released the payload. The measured allocation exceeded the old
+20,000,768-byte ceiling and fit the revised 20,086,784-byte disk reservation. The MCP result
+identified the same device and inode, and the retrieved file contained the expected one-byte
+payload. Relay retired the owned file after expiry. This satisfies the allocation and retrieval
+criterion for RELAY-001.
 
 ### RELAY-002 — live local Bot API download
 
@@ -434,6 +448,18 @@ disk reservation. Both allocations equaled the old ceiling, so RELAY-001 remains
    sample. Publish actual bytes, digest match, Relay peak RSS, both storage
    observations and ownership/cleanup results. Keep the [synthetic transfer and cancellation cases](TESTING.md#relay-002-local-bot-api-downloads)
    and the historical small cloud download separate from this live result.
+
+#### 2026-12-15 synthetic 1 GiB MCP transfer
+
+The operator used the same locked release probe and MCP revision as in the
+[controlled ext4 reproduction](#2026-12-15-controlled-ext4-reproduction) with a separate
+synthetic loopback peer implementing the local Bot API path response. Relay copied a nonsparse
+1,073,741,824-byte ext4 source and returned exactly that size through MCP.
+The streaming SHA-256 digests matched. The Relay process lifetime peak RSS grew from
+12,877,824 bytes before retrieval to 13,099,008 bytes after it. The upstream file occupied
+1,073,782,784 bytes and the owned copy occupied 1,073,745,920 bytes. Retrieval took 0.926
+seconds on this host. The private file matched the returned device and inode and retired after
+expiry. The upstream file remained intact. The separate live Telegram transfer remains pending.
 
 ### RELAY-005/006/007 — named-client interaction
 
@@ -484,6 +510,34 @@ supported notification without periodic inbox polling. Record any client timeout
 recovery limitation that prevents an observation.
 Relay needs explicit wait intent and cannot infer it from arbitrary text. Record actual client
 concurrency and wake observations within this scenario. An idle client may require manual resume.
+
+#### 2026-12-15 live Codex and Telegram observation
+
+The operator ran a live Codex CLI 0.177.4 workflow with a fresh Relay session in the user's
+authorized chat with the deployed bot. Relay reported guidance version 7 and a 600-second wait.
+The deployed executable SHA-256 was
+`021bd803beaa989e1e00d02458683a12f535b7ab3712a338966854b3d8708edc`. A separate fresh
+raw MCP 2026-07-28 client called `telegram_register` without `directory_label` before fetching
+guidance and received `REQUEST_INVALID`. The client then listed the 11 deployed tools.
+
+The Codex workflow sent default Markdown and explicit plain output. Relay rejected malformed
+Markdown with `MARKUP_INVALID`. The user confirmed the rendered emphasis and code, the literal
+asterisk, the first-start reaction on the on-time reply and one literal threaded start
+acknowledgment on the file approval. The on-time ask returned a matching claim after 262.446
+seconds. The file approval wait returned a matching claim after 27.282 seconds. Each reply
+received a separate completion acknowledgment after processing started.
+
+An explicit `telegram_wait` on the second question returned `wait_timeout` after 600.019 seconds.
+The user then replied on the original route, and the resumed Codex workflow found the reply in
+the durable inbox. A separate local MCP client started processing. Relay sent the visible
+first-start reaction before that client exited without acknowledging completion. A fresh MCP
+client read the token-free processing snapshot and reconciled with the saved claim, which rotated
+the claim token. A repeated start returned `already_started` without another acknowledgment.
+The client then called `telegram_ack` separately to complete the same reply. The workflow resumed
+explicitly and sent each question and the document once.
+
+These observations satisfy RELAY-005/006/007 on the guidance-v7 deployment. Guidance version
+10, delegation, live subscription delivery and automatic idle wake were outside the trial scope.
 
 ## Library-linked release probe
 
