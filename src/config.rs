@@ -32,6 +32,7 @@ pub(crate) const MCP_PROCESSING_START_REQUESTS: usize = 1;
 pub(crate) const INCOMING_ATTACHMENT_LIMIT: usize = 10;
 const CONFIG_BYTES: usize = 65_536;
 pub(crate) const LOCAL_BOT_API_FILES_ROOT: &str = "telegram.local_bot_api_files_root";
+const DELEGATION_TOKEN_FILE: &str = "server.delegation_token_file";
 
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -71,7 +72,18 @@ settings!(Server {
     auth_token_env: Option<String> = None,
     auth_token_file: Option<PathBuf> = None,
     create_auth_token_file: bool = false,
+    delegation_token_file: Option<PathBuf> = None,
 });
+
+impl Server {
+    pub(crate) fn authenticated(&self) -> bool {
+        self.auth_token_env.is_some() || self.auth_token_file.is_some()
+    }
+
+    pub(crate) fn delegation_enabled(&self) -> bool {
+        self.delegation_token_file.is_some()
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -297,10 +309,11 @@ impl Config {
             &self.telegram.bot_token_file,
             "telegram.bot_token",
         )?;
-        self.history.validate(
-            &self.storage,
-            &self.limits,
-            self.server.auth_token_env.is_some() || self.server.auth_token_file.is_some(),
+        self.history
+            .validate(&self.storage, &self.limits, self.server.authenticated())?;
+        require(
+            !self.server.delegation_enabled() || self.server.authenticated(),
+            "server.delegation_token_file requires server.auth_token",
         )?;
         require(
             !self.server.create_auth_token_file || self.server.auth_token_file.is_some(),
@@ -356,6 +369,7 @@ impl Config {
         require(self.storage.path.file_name().is_some(), "storage.path")?;
         for path in [
             &mut self.server.auth_token_file,
+            &mut self.server.delegation_token_file,
             &mut self.telegram.bot_token_file,
         ]
         .into_iter()
@@ -372,8 +386,21 @@ impl Config {
             *path = expand_path(path, home)?;
             require(path.parent().is_some(), "files.allowed_roots")?;
         }
+        if let Some(path) = &self.server.delegation_token_file {
+            require(
+                Some(path) != self.server.auth_token_file.as_ref()
+                    && Some(path) != self.telegram.bot_token_file.as_ref()
+                    && !self
+                        .files
+                        .allowed_roots
+                        .iter()
+                        .any(|root| path.starts_with(root)),
+                "server.delegation_token_file separation",
+            )?;
+        }
         let secrets = [
             self.server.auth_token_file.as_deref(),
+            self.server.delegation_token_file.as_deref(),
             self.telegram.bot_token_file.as_deref(),
         ];
         self.telegram.local_bot_api_address()?;
@@ -406,44 +433,71 @@ impl Config {
             .map(PathBuf::as_path)
             .chain(std::iter::once(self.storage.path.as_path()))
             .chain(self.server.auth_token_file.as_deref())
+            .chain(self.server.delegation_token_file.as_deref())
             .chain(self.telegram.bot_token_file.as_deref())
     }
 
     fn validate_local_path_aliases(&self, root: &Path, mountinfo: &[u8]) -> Result<(), AppError> {
-        let invalid = |_| AppError::InvalidConfig(LOCAL_BOT_API_FILES_ROOT);
-        let resolve = |path: &Path| resolve_existing_prefix(path).map_err(invalid);
-        let root = resolve(root)?;
+        let root = resolve_existing_prefix(root)
+            .map_err(|_| AppError::InvalidConfig(LOCAL_BOT_API_FILES_ROOT))?;
         match fs::symlink_metadata(&root) {
             Ok(metadata) => require(metadata.is_dir(), LOCAL_BOT_API_FILES_ROOT)?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-            Err(error) => return Err(invalid(error)),
+            Err(_) => return Err(AppError::InvalidConfig(LOCAL_BOT_API_FILES_ROOT)),
         }
-        let root_prefixes = existing_path_prefixes(&root).map_err(invalid)?;
-        let mounts = mounts::MountTable::parse(mountinfo)
-            .ok_or(AppError::InvalidConfig(LOCAL_BOT_API_FILES_ROOT))?;
-        let backing_paths = |path: &Path| {
-            mounts
-                .backing_paths(path)
-                .ok_or(AppError::InvalidConfig(LOCAL_BOT_API_FILES_ROOT))
-        };
-        let upstream_mount_paths = backing_paths(&root)?;
-        for path in self.relay_paths() {
-            let path = resolve(path)?;
-            require(!paths_overlap(&root, &path), LOCAL_BOT_API_FILES_ROOT)?;
-            let overlaps = existing_path_prefixes(&path)
-                .map_err(invalid)?
-                .iter()
-                .any(|prefix| root_prefixes.iter().any(|root| root.overlaps(prefix)));
-            require(!overlaps, LOCAL_BOT_API_FILES_ROOT)?;
-            require(
-                !backing_paths(&path)?
-                    .iter()
-                    .any(|path| upstream_mount_paths.iter().any(|root| root.overlaps(path))),
-                LOCAL_BOT_API_FILES_ROOT,
-            )?;
-        }
-        Ok(())
+        validate_path_separation(
+            &root,
+            self.relay_paths(),
+            mountinfo,
+            LOCAL_BOT_API_FILES_ROOT,
+        )
     }
+
+    fn validate_delegation_token_location(&self, path: &Path) -> Result<(), AppError> {
+        let invalid = |_| AppError::InvalidConfig(DELEGATION_TOKEN_FILE);
+        let path = resolve_existing_prefix(path).map_err(invalid)?;
+        let mountinfo = fs::read("/proc/self/mountinfo").map_err(invalid)?;
+        validate_path_separation(
+            &path,
+            self.files.allowed_roots.iter().map(PathBuf::as_path),
+            &mountinfo,
+            DELEGATION_TOKEN_FILE,
+        )
+    }
+}
+
+fn validate_path_separation<'a>(
+    scope: &Path,
+    paths: impl IntoIterator<Item = &'a Path>,
+    mountinfo: &[u8],
+    field: &'static str,
+) -> Result<(), AppError> {
+    let invalid = |_| AppError::InvalidConfig(field);
+    let resolve = |path: &Path| resolve_existing_prefix(path).map_err(invalid);
+    let scope_prefixes = existing_path_prefixes(scope).map_err(invalid)?;
+    let mounts = mounts::MountTable::parse(mountinfo).ok_or(AppError::InvalidConfig(field))?;
+    let backing_paths = |path: &Path| {
+        mounts
+            .backing_paths(path)
+            .ok_or(AppError::InvalidConfig(field))
+    };
+    let scope_backing = backing_paths(scope)?;
+    for path in paths {
+        let path = resolve(path)?;
+        require(!paths_overlap(scope, &path), field)?;
+        let aliases = existing_path_prefixes(&path)
+            .map_err(invalid)?
+            .iter()
+            .any(|prefix| scope_prefixes.iter().any(|scope| scope.overlaps(prefix)));
+        require(!aliases, field)?;
+        require(
+            !backing_paths(&path)?
+                .iter()
+                .any(|path| scope_backing.iter().any(|scope| scope.overlaps(path))),
+            field,
+        )?;
+    }
+    Ok(())
 }
 
 fn require(valid: bool, field: &'static str) -> Result<(), AppError> {

@@ -35,6 +35,7 @@ impl fmt::Debug for Secret {
 pub struct Secrets {
     pub bot_token: Secret,
     pub auth_token: Option<Secret>,
+    pub delegation_token: Option<Secret>,
 }
 
 impl Config {
@@ -68,31 +69,45 @@ impl Config {
             return Err(AppError::SecretUnavailable("telegram.bot_token"));
         }
         let server = &self.server;
-        let auth_token = if server.auth_token_env.is_some() || server.auth_token_file.is_some() {
-            let token = read_source(
-                server.auth_token_env.as_deref(),
-                server.auth_token_file.as_deref(),
-                server.create_auth_token_file,
-                &env,
+        let auth_token = if server.authenticated() {
+            Some(
+                read_source(
+                    server.auth_token_env.as_deref(),
+                    server.auth_token_file.as_deref(),
+                    server.create_auth_token_file,
+                    &env,
+                )
+                .filter(valid_bearer)
+                .ok_or(AppError::SecretUnavailable("server.auth_token"))?,
             )
-            .ok_or(AppError::SecretUnavailable("server.auth_token"))?;
-            if token.0.len() < 32
-                || !token
-                    .0
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
-            {
-                return Err(AppError::SecretUnavailable("server.auth_token"));
-            }
-            Some(token)
         } else {
             None
         };
+        let delegation_token = server
+            .delegation_token_file
+            .as_deref()
+            .map(|path| {
+                self.validate_delegation_token_location(path)?;
+                read_source(None, Some(path), false, &env)
+                    .filter(valid_bearer)
+                    .filter(|token| auth_token.as_ref().is_some_and(|auth| auth.0 != token.0))
+                    .ok_or(AppError::SecretUnavailable("server.delegation_token_file"))
+            })
+            .transpose()?;
         Ok(Secrets {
             bot_token,
             auth_token,
+            delegation_token,
         })
     }
+}
+
+fn valid_bearer(token: &Secret) -> bool {
+    token.0.len() >= 32
+        && token
+            .0
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
 }
 
 fn read_source(

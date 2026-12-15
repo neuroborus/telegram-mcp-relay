@@ -592,6 +592,65 @@ fn protected_files_and_generated_bearer_are_not_overwritten() {
 }
 
 #[test]
+fn delegation_requires_a_separate_protected_token_outside_exports() {
+    let fixture = Fixture::new();
+    fixture.write("bot", BOT.as_bytes());
+    let bearer = "synthetic-bearer-0123456789012345";
+    let host = "synthetic-host-012345678901234567";
+    let path = fixture.write("host", bearer.as_bytes());
+    assert!(parse("[server]\ndelegation_token_file='~/host'").is_err());
+    assert!(
+        parse("[server]\nauth_token_env='MCP_TOKEN'\ndelegation_token_file='~/exports/host'")
+            .is_err()
+    );
+    let config = fixture.config(&format!(
+        "[server]\nauth_token_env='MCP_TOKEN'\ndelegation_token_file={path:?}"
+    ));
+    let env = |name: &str| (name == "MCP_TOKEN").then(|| bearer.to_owned());
+    assert_eq!(
+        config.resolve_secrets(env).unwrap_err(),
+        AppError::SecretUnavailable(DELEGATION_TOKEN_FILE)
+    );
+    fs::write(&path, host).unwrap();
+    assert_eq!(
+        config
+            .resolve_secrets(env)
+            .unwrap()
+            .delegation_token
+            .unwrap()
+            .expose(),
+        host
+    );
+    fs::set_permissions(&path, Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(
+        config.resolve_secrets(env).unwrap_err(),
+        AppError::SecretUnavailable(DELEGATION_TOKEN_FILE)
+    );
+}
+
+#[test]
+fn delegation_rejects_a_mount_alias_into_an_outbound_root() {
+    let fixture = Fixture::new();
+    let path = fixture.write("host", b"synthetic");
+    let exports = fixture.0.join("exports");
+    let mountinfo = format!(
+        "1 0 8:1 / / rw - ext4 /dev/synthetic rw\n\
+         2 1 8:1 {} {} rw - ext4 /dev/synthetic rw\n",
+        mount_field(&path),
+        mount_field(&exports.join("mounted-host"))
+    );
+    assert_eq!(
+        validate_path_separation(
+            &path,
+            [exports.as_path()],
+            mountinfo.as_bytes(),
+            DELEGATION_TOKEN_FILE
+        ),
+        Err(AppError::InvalidConfig(DELEGATION_TOKEN_FILE))
+    );
+}
+
+#[test]
 fn unsafe_secret_files_fail_closed() {
     let fixture = Fixture::new();
     let bot = fixture.write("bot", BOT.as_bytes());

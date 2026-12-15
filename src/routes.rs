@@ -40,6 +40,20 @@ use crate::{
 };
 
 type ResponseBody = BoxBody<Bytes, Infallible>;
+const HOST_AUTHORIZATION: &str = "x-relay-host-token";
+pub(crate) const REVOKE_DELEGATION: &str = "telegram_revoke_delegation";
+
+/// Created only after HTTP authentication. rmcp carries the request Parts in both lifecycles.
+#[derive(Clone, Copy)]
+pub(crate) struct HostAuthority(());
+
+impl HostAuthority {
+    pub(crate) fn verified(extensions: &rmcp::model::Extensions) -> bool {
+        extensions
+            .get::<http::request::Parts>()
+            .is_some_and(|parts| parts.extensions.get::<Self>().is_some())
+    }
+}
 
 mod sessions;
 use sessions::BoundedSessions;
@@ -65,6 +79,7 @@ struct Endpoint<S> {
     listen: std::net::SocketAddr,
     hosts: [String; 2],
     auth: Option<HeaderValue>,
+    host_auth: Option<HeaderValue>,
     admission: Arc<Semaphore>,
     recovery: Arc<Semaphore>,
     processing_start: Arc<Semaphore>,
@@ -91,6 +106,17 @@ impl<S: ServerHandler> McpEndpoint<S> {
         handler: Arc<S>,
         shutdown: CancellationToken,
     ) -> Result<Self, AppError> {
+        Self::new_with_delegation(config, auth, None, handler, shutdown)
+    }
+
+    /// The host token is independent of the ordinary bearer and is never passed to rmcp.
+    pub(crate) fn new_with_delegation(
+        config: &Config,
+        auth: Option<&Secret>,
+        host_auth: Option<&Secret>,
+        handler: Arc<S>,
+        shutdown: CancellationToken,
+    ) -> Result<Self, AppError> {
         let listen = config.server.listen;
         if !listen.ip().is_loopback() || listen.port() == 0 {
             return Err(AppError::InvalidConfig("server.listen"));
@@ -100,11 +126,22 @@ impl<S: ServerHandler> McpEndpoint<S> {
         {
             return Err(AppError::InvalidConfig("limits HTTP admission"));
         }
-        if (config.server.auth_token_env.is_some() || config.server.auth_token_file.is_some())
-            != auth.is_some()
-        {
+        if config.server.authenticated() != auth.is_some() {
             return Err(AppError::SecretUnavailable("server.auth_token"));
         }
+        let host_error = AppError::SecretUnavailable("server.delegation_token_file");
+        if config.server.delegation_enabled() != host_auth.is_some()
+            || host_auth.is_some_and(|host| auth.is_none_or(|auth| auth.expose() == host.expose()))
+        {
+            return Err(host_error);
+        }
+        let host_auth = host_auth
+            .map(|secret| {
+                let mut value = HeaderValue::from_str(secret.expose()).map_err(|_| host_error)?;
+                value.set_sensitive(true);
+                Ok::<_, AppError>(value)
+            })
+            .transpose()?;
         let auth = auth
             .map(|secret| {
                 let mut value = HeaderValue::from_str(&format!("Bearer {}", secret.expose()))
@@ -138,6 +175,7 @@ impl<S: ServerHandler> McpEndpoint<S> {
                 listen,
                 hosts,
                 auth,
+                host_auth,
                 admission: Arc::new(Semaphore::new(config.limits.concurrent_requests as usize)),
                 recovery: Arc::new(Semaphore::new(MCP_CONTROL_REQUESTS)),
                 processing_start: Arc::new(Semaphore::new(MCP_PROCESSING_START_REQUESTS)),
@@ -255,11 +293,21 @@ impl<S: ServerHandler> McpEndpoint<S> {
             }
         }
         let correlation = RequestCorrelation(correlation);
+        let host_headers = request.headers().get_all(HOST_AUTHORIZATION);
+        let verified_host = self.inner.host_auth.as_ref().is_some_and(|expected| {
+            host_headers.iter().count() == 1
+                && request.headers().get(HOST_AUTHORIZATION) == Some(expected)
+        });
+        request.headers_mut().remove(HOST_AUTHORIZATION);
         request.headers_mut().remove(header::AUTHORIZATION);
         request.headers_mut().remove(header::PROXY_AUTHORIZATION);
         request.headers_mut().remove(header::COOKIE);
         request.headers_mut().remove("x-request-id");
         request.extensions_mut().insert(correlation.clone());
+        request.extensions_mut().remove::<HostAuthority>();
+        if verified_host {
+            request.extensions_mut().insert(HostAuthority(()));
+        }
         let response = tokio::select! {
             biased;
             _ = self.inner.shutdown.cancelled() => return rejection(StatusCode::SERVICE_UNAVAILABLE),
@@ -299,10 +347,11 @@ impl<S: ServerHandler> McpEndpoint<S> {
         B::Error: std::fmt::Display,
     {
         let session = request.headers().contains_key("mcp-session-id");
+        let host = request.extensions().get::<HostAuthority>().is_some();
         if control_only && session && request.method() == http::Method::DELETE {
             return self.inner.sdk.handle(request).await;
         }
-        if !control_only && (request.method() != http::Method::POST || !session) {
+        if !control_only && (request.method() != http::Method::POST || (!session && !host)) {
             return self.inner.sdk.handle(request).await;
         }
         if request.method() != http::Method::POST {
@@ -321,9 +370,13 @@ impl<S: ServerHandler> McpEndpoint<S> {
             }
         };
         let message = serde_json::from_slice::<ClientJsonRpcMessage>(&bytes).ok();
+        let host_initialize = host
+            && !session
+            && matches!(&message, Some(ClientJsonRpcMessage::Request(rpc))
+                if matches!(rpc.request, ClientRequest::InitializeRequest(_)));
         // Classify the parsed body, never client-controlled method/name headers.
-        if control_only {
-            match message.as_ref().map(message_class) {
+        if control_only && !host_initialize {
+            match message.as_ref().map(|message| message_class(message, host)) {
                 Some(RequestClass::Control) => (),
                 Some(RequestClass::ProcessingStart) => {
                     let Ok(start) = self.inner.processing_start.clone().try_acquire_owned() else {
@@ -353,10 +406,15 @@ impl<S: ServerHandler> McpEndpoint<S> {
                 return rejection(StatusCode::BAD_REQUEST);
             }
         }
-        self.inner
+        let response = self
+            .inner
             .sdk
-            .handle(Request::from_parts(parts, Full::new(bytes)))
-            .await
+            .handle(Request::from_parts(parts, Full::new(bytes)));
+        if host_initialize {
+            sessions::HOST_INITIALIZATION.scope((), response).await
+        } else {
+            response.await
+        }
     }
 
     /// The SDK reads a single header value. Reject ambiguous declarations before
@@ -434,7 +492,7 @@ enum RequestClass {
     ProcessingStart,
 }
 
-fn request_class(request: &ClientRequest) -> RequestClass {
+fn request_class(request: &ClientRequest, host: bool) -> RequestClass {
     match request {
         ClientRequest::CallToolRequest(call) => match call.params.name.as_ref() {
             "telegram_processing" => {
@@ -451,6 +509,7 @@ fn request_class(request: &ClientRequest) -> RequestClass {
                 }
             }
             "telegram_register" | "telegram_inbox" | "telegram_ack" => RequestClass::Control,
+            REVOKE_DELEGATION if host => RequestClass::Control,
             _ => RequestClass::Ordinary,
         },
         ClientRequest::ReadResourceRequest(_) | ClientRequest::PingRequest(_) => {
@@ -460,9 +519,9 @@ fn request_class(request: &ClientRequest) -> RequestClass {
     }
 }
 
-fn message_class(message: &ClientJsonRpcMessage) -> RequestClass {
+fn message_class(message: &ClientJsonRpcMessage, host: bool) -> RequestClass {
     match message {
-        ClientJsonRpcMessage::Request(rpc) => request_class(&rpc.request),
+        ClientJsonRpcMessage::Request(rpc) => request_class(&rpc.request, host),
         ClientJsonRpcMessage::Notification(n)
             if matches!(
                 n.notification,

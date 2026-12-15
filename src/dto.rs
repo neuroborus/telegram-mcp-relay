@@ -44,10 +44,46 @@ pub struct GuidanceCapabilities {
     pub wait_enabled: bool,
     pub history_enabled: bool,
     pub attachment_downloads_enabled: bool,
+    pub delegation_enabled: bool,
     pub typing_enabled: bool,
     pub guidance_handshake_required: bool,
     pub host_concurrency_known: bool,
     pub idle_host_wake_guaranteed: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct GrantDelegationRequest {
+    pub session_key: String,
+    pub chat_id: i64,
+    pub sender_user_id: u64,
+    /// Opaque identifier owned by the host. A workspace path is never supplied to Relay.
+    pub workspace_id: String,
+    pub edit_files: bool,
+    pub local_commit: bool,
+    /// Requested expiry in Unix milliseconds, capped by the current Relay session expiry.
+    pub expires_at: i64,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct GrantDelegationResult {
+    pub generation: i64,
+    pub expires_at: i64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct RevokeDelegationRequest {
+    pub session_key: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct RevokeDelegationResult {
+    pub revoked: bool,
 }
 
 /// Nonsecret effective ceilings/budgets, including configured values for disabled features.

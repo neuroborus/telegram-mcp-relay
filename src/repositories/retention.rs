@@ -74,6 +74,9 @@ impl Database {
         let mut more_children = changed.len() == BATCH;
         let mut expired_attachments = 0;
         for (table, key, columns) in [
+            // Grants expire by session expiry, so this scan also removes any
+            // grant for a session that can retire below.
+            ("temp.delegation_grants", "session_key", "session_key"),
             ("journal_records", "message_handle", "message_handle"),
             (
                 "attachment_records",

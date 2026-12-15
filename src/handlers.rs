@@ -26,22 +26,26 @@ use crate::{
     domain::outbound::prepare_body,
     dto::{
         AckRequest, AckResult, AskRequest, AskResult, AskStatus, GetAttachmentRequest,
-        GetAttachmentResult, GuidanceProtocol, GuidanceRequest, GuidanceResult, GuidanceTool,
-        HistoryRequest, HistoryResult, InboxRequest, InboxResult, ProcessingRequest,
-        ProcessingResult, RegisterRequest, RegisterResult, SendFileRequest, SendRequest,
-        SendResult, WaitRequest, WaitResult, WaitStatus,
+        GetAttachmentResult, GrantDelegationRequest, GrantDelegationResult, GuidanceProtocol,
+        GuidanceRequest, GuidanceResult, GuidanceTool, HistoryRequest, HistoryResult, InboxRequest,
+        InboxResult, ProcessingRequest, ProcessingResult, RegisterRequest, RegisterResult,
+        RevokeDelegationRequest, RevokeDelegationResult, SendFileRequest, SendRequest, SendResult,
+        WaitRequest, WaitResult, WaitStatus,
     },
     error::{AppError, TelegramError},
     repositories::{Database, InboxNotifications},
+    routes::{HostAuthority, REVOKE_DELEGATION},
     services::{
-        ask::AskService, attachments::AttachmentService, downloads::DownloadStore,
-        files::OutboundFiles, guidance, history::HistoryService, inbox::InboxService,
-        outbound::OutboundService, typing::TypingService, unix_millis,
+        ask::AskService, attachments::AttachmentService, delegation::DelegationService,
+        downloads::DownloadStore, files::OutboundFiles, guidance, history::HistoryService,
+        inbox::InboxService, outbound::OutboundService, typing::TypingService, unix_millis,
     },
 };
 
 mod inbox;
 mod subscriptions;
+
+const GRANT_DELEGATION: &str = "telegram_grant_delegation";
 
 /// Agent sessions live in SQLite, independently of HTTP connections or SDK handlers.
 pub struct McpHandler {
@@ -52,6 +56,7 @@ pub struct McpHandler {
     inbox: InboxService,
     history: HistoryService,
     attachments: AttachmentService,
+    delegation: DelegationService,
     guidance: GuidanceResult,
     notifications: InboxNotifications,
     stopped: CancellationToken,
@@ -74,6 +79,7 @@ impl McpHandler {
         Ok(Self {
             history: HistoryService::new(config)?,
             attachments: AttachmentService::new(database.clone(), telegram, config)?,
+            delegation: DelegationService::new(&config.telegram),
             guidance: guidance::snapshot(config, history_enabled),
             asks: AskService::new(database.clone(), outbound.clone(), &config.delivery)?,
             outbound,
@@ -139,7 +145,8 @@ impl McpHandler {
 
     fn guidance(&self) -> GuidanceResult {
         let mut result = self.guidance.clone();
-        result.tools = tools()
+        result.tools = self
+            .tools()
             .into_iter()
             .map(|tool| GuidanceTool {
                 name: tool.name.into_owned(),
@@ -268,6 +275,28 @@ impl McpHandler {
         let database = self.database.lock().map_err(|_| AppError::StorageFailure)?;
         self.history.read(&database, &request, unix_millis()?)
     }
+
+    fn tools(&self) -> Vec<Tool> {
+        tools(self.guidance.capabilities.delegation_enabled)
+    }
+
+    fn grant_delegation(
+        &self,
+        request: GrantDelegationRequest,
+    ) -> Result<GrantDelegationResult, AppError> {
+        let mut database = self.database.lock().map_err(|_| AppError::StorageFailure)?;
+        self.delegation
+            .grant(&mut database, request, unix_millis()?)
+    }
+
+    fn revoke_delegation(
+        &self,
+        request: RevokeDelegationRequest,
+    ) -> Result<RevokeDelegationResult, AppError> {
+        let database = self.database.lock().map_err(|_| AppError::StorageFailure)?;
+        let revoked = database.revoke_delegation(&request.session_key)?;
+        Ok(RevokeDelegationResult { revoked })
+    }
 }
 
 impl ServerHandler for McpHandler {
@@ -361,13 +390,13 @@ impl ServerHandler for McpHandler {
         if request.is_some_and(|request| request.cursor.is_some()) {
             return Err(ErrorData::invalid_params("Invalid tools cursor", None));
         }
-        Ok(ListToolsResult::with_all_items(tools())
+        Ok(ListToolsResult::with_all_items(self.tools())
             .with_ttl_ms(0)
             .with_cache_scope(CacheScope::Private))
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
-        tools().into_iter().find(|tool| tool.name == name)
+        self.tools().into_iter().find(|tool| tool.name == name)
     }
 
     async fn call_tool(
@@ -424,13 +453,24 @@ impl ServerHandler for McpHandler {
                     result = self.attachments.download(request) => tool_result(result),
                 }
             }
+            GRANT_DELEGATION | REVOKE_DELEGATION
+                if self.guidance.capabilities.delegation_enabled =>
+            {
+                if !HostAuthority::verified(&context.extensions) {
+                    tool_result::<()>(Err(AppError::DelegationForbidden))
+                } else if request.name == GRANT_DELEGATION {
+                    tool_result(self.grant_delegation(arguments(&request)?))
+                } else {
+                    tool_result(self.revoke_delegation(arguments(&request)?))
+                }
+            }
             _ => return Err(ErrorData::invalid_params("Unknown tool", None)),
         };
         result.map(Into::into)
     }
 }
 
-fn tools() -> Vec<Tool> {
+fn tools(delegation_enabled: bool) -> Vec<Tool> {
     let mut catalog = vec![
         Tool::new("telegram_register", "Register or resume a stable conversation and privately save the returned session_key and inbox_uri. Use the real host conversation title when valid, otherwise a concise task or project label. Blank or placeholder titles and invalid labels return REQUEST_INVALID. For new sessions, supply directory_label as a short project or workspace name. If host project metadata is unavailable, use a name grounded in the current work. After skipping leading whitespace, opening brackets, quotes and backticks, neither field may start with an absolute or home path, even if prose follows. On resume omission keeps the saved label. To recover SESSION_METADATA_REQUIRED, re-register with the same session_key or external_session_id and supply both a valid title and label. Titles fit 50 graphemes, including … on shortened input.", serde_json::Map::new())
             .with_input_schema::<RegisterRequest>().with_output_schema::<RegisterResult>(),
@@ -456,6 +496,14 @@ fn tools() -> Vec<Tool> {
             .with_input_schema::<GuidanceRequest>().with_output_schema::<GuidanceResult>()
             .with_annotations(ToolAnnotations::default().read_only(true).destructive(false).idempotent(true).open_world(false)),
     ];
+    if delegation_enabled {
+        catalog.extend([
+            Tool::new(GRANT_DELEGATION, "Operator-only. After deliberate local confirmation, set or replace one grant for an existing Relay session, allowed numeric Telegram chat and sender, and one host-owned workspace identifier. Set edit_files and local_commit independently. Supply a future expiry in Unix milliseconds; Relay caps it at the session expiry. Requires both protected HTTP credentials. This call stores consent only.", serde_json::Map::new())
+                .with_input_schema::<GrantDelegationRequest>().with_output_schema::<GrantDelegationResult>(),
+            Tool::new(REVOKE_DELEGATION, "Operator-only. Remove the grant present for an existing Relay session. Requires both protected HTTP credentials. Returns revoked=false when no grant record remains. Serialize consent changes and establish that any earlier uncertain grant request can no longer execute before relying on revocation.", serde_json::Map::new())
+                .with_input_schema::<RevokeDelegationRequest>().with_output_schema::<RevokeDelegationResult>(),
+        ]);
+    }
     for tool in &mut catalog {
         if tool.name != "telegram_guidance"
             && let Some(description) = &mut tool.description

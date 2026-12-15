@@ -39,6 +39,12 @@ use crate::config::{
 
 use super::{RequestClass, request_class};
 
+tokio::task_local! {
+    // rmcp calls create_session inline with no request argument. Scope the
+    // reserved transport permit to dispatch of a verified initialize only.
+    pub(super) static HOST_INITIALIZATION: ();
+}
+
 /// Errors deliberately omit SDK session IDs, event IDs and parser input.
 #[derive(Debug)]
 pub(super) struct SessionError;
@@ -53,6 +59,7 @@ impl std::error::Error for SessionError {}
 pub(super) struct BoundedSessions {
     sessions: Arc<Mutex<HashMap<SessionId, Arc<Session>>>>,
     admission: Arc<Semaphore>,
+    host_admission: Arc<Semaphore>,
     work: Arc<Semaphore>,
     control: Arc<Semaphore>,
     recovery: Arc<Semaphore>,
@@ -110,6 +117,7 @@ impl BoundedSessions {
         Self {
             sessions: Arc::default(),
             admission: Arc::new(Semaphore::new(capacity)),
+            host_admission: Arc::new(Semaphore::new(1)),
             work: Arc::new(Semaphore::new(capacity)),
             control: Arc::new(Semaphore::new(MCP_CONTROL_REQUESTS)),
             recovery: Arc::new(Semaphore::new(MCP_CONTROL_REQUESTS)),
@@ -339,10 +347,12 @@ impl SessionManager for BoundedSessions {
     type Transport = SessionTransport;
 
     async fn create_session(&self) -> Result<(SessionId, Self::Transport), SessionError> {
-        let permit = self
-            .admission
-            .clone()
-            .try_acquire_owned()
+        let host_permit = HOST_INITIALIZATION
+            .try_with(|_| self.host_admission.clone().try_acquire_owned().ok())
+            .ok()
+            .flatten();
+        let permit = host_permit
+            .map_or_else(|| self.admission.clone().try_acquire_owned(), Ok)
             .map_err(|_| SessionError)?;
         if self.shutdown.is_cancelled() {
             return Err(SessionError);
@@ -426,7 +436,8 @@ impl SessionManager for BoundedSessions {
         let ClientJsonRpcMessage::Request(request) = &mut message else {
             return Err(SessionError);
         };
-        let fallback = match request_class(&request.request) {
+        let host = super::HostAuthority::verified(request.request.extensions());
+        let fallback = match request_class(&request.request, host) {
             RequestClass::Ordinary => None,
             RequestClass::Control => Some(&self.recovery),
             RequestClass::ProcessingStart => Some(&self.processing_start),

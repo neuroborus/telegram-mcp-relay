@@ -644,11 +644,16 @@ async fn invalid_outbound_formatting_has_no_delivery_or_waiter_effects() {
 }
 
 pub(crate) fn assert_tool_catalog(catalog: &Value) {
+    assert_catalog_with_delegation(catalog, false);
+}
+
+pub(super) fn assert_catalog_with_delegation(catalog: &Value, delegation: bool) {
     use crate::dto::{
         AckRequest, AckResult, AskRequest, AskResult, GetAttachmentRequest, GetAttachmentResult,
-        GuidanceRequest, GuidanceResult, HistoryRequest, HistoryResult, InboxRequest, InboxResult,
-        ProcessingRequest, ProcessingResult, RegisterRequest, RegisterResult, SendFileRequest,
-        SendRequest, SendResult, WaitRequest, WaitResult,
+        GrantDelegationRequest, GrantDelegationResult, GuidanceRequest, GuidanceResult,
+        HistoryRequest, HistoryResult, InboxRequest, InboxResult, ProcessingRequest,
+        ProcessingResult, RegisterRequest, RegisterResult, RevokeDelegationRequest,
+        RevokeDelegationResult, SendFileRequest, SendRequest, SendResult, WaitRequest, WaitResult,
     };
     use rmcp::{model::Tool, schemars::JsonSchema};
 
@@ -660,7 +665,7 @@ pub(crate) fn assert_tool_catalog(catalog: &Value) {
 
     // Keep expected names and DTO bindings separate from handler registration so missing
     // tools, swapped schemas and weakened required fields fail together.
-    let expected = [
+    let mut expected = vec![
         (
             schema::<RegisterRequest, RegisterResult>("telegram_register"),
             json!(["title"]),
@@ -706,6 +711,30 @@ pub(crate) fn assert_tool_catalog(catalog: &Value) {
             Value::Null,
         ),
     ];
+    if delegation {
+        expected.extend([
+            (
+                schema::<GrantDelegationRequest, GrantDelegationResult>(
+                    "telegram_grant_delegation",
+                ),
+                json!([
+                    "session_key",
+                    "chat_id",
+                    "sender_user_id",
+                    "workspace_id",
+                    "edit_files",
+                    "local_commit",
+                    "expires_at"
+                ]),
+            ),
+            (
+                schema::<RevokeDelegationRequest, RevokeDelegationResult>(
+                    "telegram_revoke_delegation",
+                ),
+                json!(["session_key"]),
+            ),
+        ]);
+    }
     let tools = catalog.as_array().unwrap();
     assert_eq!(
         tools

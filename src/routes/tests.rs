@@ -24,6 +24,8 @@ use crate::repositories::Database;
 mod ask;
 #[path = "attachments.rs"]
 mod attachments;
+#[path = "delegation.rs"]
+mod delegation;
 #[path = "guidance.rs"]
 mod guidance;
 #[path = "inbox.rs"]
@@ -119,10 +121,22 @@ impl Fixture {
         handler: Arc<S>,
         auth: Option<&Secret>,
     ) -> (Http, McpEndpoint<S>) {
+        self.serve_endpoint_with_delegation(handler, auth, None)
+            .await
+    }
+
+    async fn serve_endpoint_with_delegation<S: ServerHandler>(
+        &mut self,
+        handler: Arc<S>,
+        auth: Option<&Secret>,
+        host_auth: Option<&Secret>,
+    ) -> (Http, McpEndpoint<S>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         self.config.server.listen = listener.local_addr().unwrap();
         let stop = CancellationToken::new();
-        let endpoint = McpEndpoint::new(&self.config, auth, handler, stop.clone()).unwrap();
+        let endpoint =
+            McpEndpoint::new_with_delegation(&self.config, auth, host_auth, handler, stop.clone())
+                .unwrap();
         let task = tokio::spawn(endpoint.clone().serve(listener));
         let http = Http {
             address: self.config.server.listen,
@@ -460,7 +474,7 @@ impl ServerHandler for Probe {
 async fn shared_factory_metadata_and_long_requests_preserve_admission_and_cancellation() {
     let mut fixture = Fixture::new();
     fixture.config.limits.concurrent_requests = 1;
-    let secret = fixture.auth();
+    let (secret, host) = delegation::credentials(&mut fixture, true);
     let (seen, mut calls) = mpsc::channel(4);
     let probe = Arc::new(Probe {
         state: fixture.state.clone(),
@@ -470,10 +484,13 @@ async fn shared_factory_metadata_and_long_requests_preserve_admission_and_cancel
         closed: CancellationToken::new(),
         listening: tokio::sync::Notify::new(),
     });
-    let mut http = fixture.serve(probe.clone(), Some(&secret)).await;
+    let (mut http, _) = fixture
+        .serve_endpoint_with_delegation(probe.clone(), Some(&secret), host.as_ref())
+        .await;
     let request = http
         .discover()
         .bearer_auth(TOKEN)
+        .header(HOST_AUTHORIZATION, host.as_ref().unwrap().expose())
         .header(header::COOKIE, "private-cookie")
         .header("x-request-id", "private-client-id");
     let pending = tokio::spawn(request.send());
@@ -481,7 +498,12 @@ async fn shared_factory_metadata_and_long_requests_preserve_admission_and_cancel
     assert_eq!(id.len(), 32);
     assert!(id.bytes().all(|byte| byte.is_ascii_hexdigit()));
     assert_eq!(version, Some(ProtocolVersion::V_2026_07_28));
-    for name in ["authorization", "cookie", "x-request-id"] {
+    for name in [
+        "authorization",
+        HOST_AUTHORIZATION,
+        "cookie",
+        "x-request-id",
+    ] {
         assert!(!headers.contains_key(name));
     }
     tokio::time::pause();

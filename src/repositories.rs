@@ -20,7 +20,9 @@ use crate::{
     error::AppError,
 };
 
+mod delegation;
 mod registry;
+pub(crate) use delegation::DelegationScope;
 pub(crate) use registry::PendingRoutes;
 pub use registry::{MessageRoute, RouteKind, RouteReservation, Session};
 mod ingress;
@@ -58,7 +60,7 @@ pub(crate) use history_read::{
     HistoryFile, HistoryPosition, HistoryRecord, HistoryScan, ScanDecision,
 };
 
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 13;
 const APPLICATION_ID: i64 = 0x544d4352; // TMCR
 
 /// One private connection; services will expose narrowly scoped transactions, not raw SQL.
@@ -140,6 +142,7 @@ impl Database {
             return Err(AppError::StorageCapacity);
         }
         initialize(&mut connection)?;
+        delegation::initialize_active_grants(&connection)?;
         // A restart cannot prove continuous observation, even when capture stays enabled.
         connection.execute(
             "UPDATE history_coverage SET has_gaps = 1 WHERE observed_from IS NOT NULL",
@@ -242,6 +245,9 @@ fn initialize_schema(connection: &mut Connection) -> Result<(), AppError> {
     }
     if version < 12 {
         transaction.execute_batch(include_str!("repositories/start_ack.sql"))?;
+    }
+    if version < 13 {
+        transaction.execute_batch(include_str!("repositories/delegation.sql"))?;
     }
     transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     let vacuum: i64 = transaction.pragma_query_value(None, "auto_vacuum", |r| r.get(0))?;
@@ -359,6 +365,151 @@ mod tests {
         fn drop(&mut self) {
             std::fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn delegation_replacement_expiry_cleanup_and_restart_preserve_generation_fences() {
+        let directory = Directory::new();
+        let settings = Storage {
+            path: directory.0.join("test.sqlite"),
+            session_ttl_days: 1,
+            ..Storage::default()
+        };
+        let limits = Limits {
+            sessions: 1,
+            ..Limits::default()
+        };
+        let mut db = Database::open(&settings, &limits).unwrap();
+        let session = db
+            .register_session(None, None, "Synthetic", Some("test"), 100)
+            .unwrap();
+        let scope = DelegationScope {
+            chat_id: -101,
+            sender_user_id: 7,
+            workspace_id: "fixture".into(),
+            edit_files: true,
+            local_commit: false,
+        };
+        let key = &session.session_key;
+        let first = db
+            .grant_delegation(key, &scope, session.expires_at + 1, 100)
+            .unwrap();
+        assert_eq!(first, (1, session.expires_at));
+        let commit_scope = DelegationScope {
+            edit_files: false,
+            local_commit: true,
+            ..scope
+        };
+        let second = db.grant_delegation(key, &commit_scope, 200, 101).unwrap();
+        assert_eq!(second, (2, 200));
+        let saved: (i64, u64, String, bool, bool) = db
+            .connection
+            .query_row(
+                "SELECT chat_id, sender_user_id, workspace_id, edit_files, local_commit
+             FROM temp.delegation_grants WHERE session_key = ?1",
+                [key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(saved, (-101, 7, "fixture".into(), false, true));
+
+        assert_eq!(
+            db.cleanup_batch(&mut CleanupSweep::new(200).unwrap())
+                .unwrap()
+                .removed,
+            1
+        );
+        assert_eq!(
+            db.grant_delegation(key, &commit_scope, i64::MAX, 201)
+                .unwrap()
+                .0,
+            3
+        );
+        drop(db);
+
+        let mut db = Database::open(&settings, &limits).unwrap();
+        assert!(!db.revoke_delegation(key).unwrap());
+        let fourth = db
+            .grant_delegation(key, &commit_scope, i64::MAX, 202)
+            .unwrap();
+        assert_eq!(fourth, (4, session.expires_at));
+        db.register_session(None, Some(key), "Resumed", None, 203)
+            .unwrap();
+        let unchanged_expiry: i64 = db
+            .connection
+            .query_row(
+                "SELECT expires_at FROM temp.delegation_grants WHERE session_key = ?1",
+                [key],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(unchanged_expiry, fourth.1);
+        assert!(db.revoke_delegation(key).unwrap());
+        let resumed = db.session(key).unwrap();
+        let fifth = db
+            .grant_delegation(key, &commit_scope, i64::MAX, session.expires_at)
+            .unwrap();
+        assert_eq!(fifth, (5, resumed.expires_at));
+        let retired = db
+            .cleanup_batch(&mut CleanupSweep::new(resumed.expires_at).unwrap())
+            .unwrap();
+        assert!(retired.complete);
+        assert_eq!(retired.removed, 2);
+        assert_eq!(db.session(key), Err(AppError::SessionNotFound));
+    }
+
+    #[test]
+    fn delegation_capacity_and_generation_exhaustion_preserve_existing_grant() {
+        let directory = Directory::new();
+        let settings = Storage {
+            path: directory.0.join("test.sqlite"),
+            ..Storage::default()
+        };
+        let mut db = Database::open(&settings, &Limits::default()).unwrap();
+        let session = db
+            .register_session(None, None, "Synthetic", Some("test"), 100)
+            .unwrap();
+        let other = db
+            .register_session(None, None, "Other synthetic", Some("test"), 100)
+            .unwrap();
+        drop(db);
+        let limits = Limits {
+            sessions: 1,
+            ..Limits::default()
+        };
+        let mut db = Database::open(&settings, &limits).unwrap();
+        let scope = DelegationScope {
+            chat_id: -101,
+            sender_user_id: 7,
+            workspace_id: "fixture".into(),
+            edit_files: true,
+            local_commit: false,
+        };
+        db.connection
+            .execute(
+                "UPDATE telegram_cursor SET delegation_generation = 9007199254740989",
+                [],
+            )
+            .unwrap();
+        let key = &session.session_key;
+        assert_eq!(
+            db.grant_delegation(key, &scope, 200, 101).unwrap(),
+            (9_007_199_254_740_990, 200)
+        );
+        assert_eq!(
+            db.grant_delegation(&other.session_key, &scope, 200, 101),
+            Err(AppError::StorageCapacity)
+        );
+        assert_eq!(
+            db.grant_delegation(key, &scope, 200, 101).unwrap(),
+            (9_007_199_254_740_991, 200)
+        );
+        assert_eq!(
+            db.grant_delegation(key, &scope, 300, 102),
+            Err(AppError::StorageCapacity)
+        );
+        assert!(db.revoke_delegation(key).unwrap());
+        assert!(!db.revoke_delegation(key).unwrap());
     }
 
     #[test]
@@ -491,7 +642,8 @@ mod tests {
         initialize(&mut connection).unwrap();
         connection
             .execute_batch(
-                "ALTER TABLE replies DROP COLUMN start_ack_text;
+                "ALTER TABLE telegram_cursor DROP COLUMN delegation_generation;
+                 ALTER TABLE replies DROP COLUMN start_ack_text;
                  ALTER TABLE replies DROP COLUMN start_ack_state;
                  DROP TABLE download_records;
                  PRAGMA user_version = 10;",

@@ -7,6 +7,7 @@ use crate::error::AppError;
 pub mod ask;
 pub(crate) mod attachments;
 pub mod cleanup;
+pub(crate) mod delegation;
 pub(crate) mod downloads;
 pub mod files;
 pub(crate) mod guidance;

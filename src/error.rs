@@ -95,6 +95,7 @@ pub enum AppError {
     InvalidWaitTarget,
     HistoryDisabled,
     HistoryForbidden,
+    DelegationForbidden,
     InvalidHistoryCursor,
     HistoryResponseTooLarge,
     AskWaitFailed {
@@ -152,6 +153,7 @@ impl AppError {
             Self::InvalidWaitTarget => "WAIT_TARGET_INVALID",
             Self::HistoryDisabled => "HISTORY_DISABLED",
             Self::HistoryForbidden => "HISTORY_FORBIDDEN",
+            Self::DelegationForbidden => "DELEGATION_FORBIDDEN",
             Self::InvalidHistoryCursor => "HISTORY_CURSOR_INVALID",
             Self::HistoryResponseTooLarge => "HISTORY_RESPONSE_TOO_LARGE",
             Self::AskWaitFailed { .. } => "ASK_WAIT_FAILED",
@@ -200,6 +202,11 @@ impl fmt::Display for AppError {
             Self::HistoryForbidden => write!(
                 f,
                 "{}: shared history is not authorized for this scope",
+                self.code()
+            ),
+            Self::DelegationForbidden => write!(
+                f,
+                "{}: delegation requires verified local host authority and an authorized scope",
                 self.code()
             ),
             Self::InvalidHistoryCursor => write!(

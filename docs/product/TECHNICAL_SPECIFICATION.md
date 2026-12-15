@@ -1,6 +1,6 @@
 # Telegram MCP Bridge — Technical Specification and Implementation Task
 
-**Status:** Accepted requirements, including the RELAY-003–005 presentation and formatting revisions  
+**Status:** Accepted requirements, including RELAY-003–005 presentation and formatting and RELAY-008 host-authorized delegation  
 **Original date:** 2026-10-29  
 **Revision date:** 2026-11-22  
 **Preferred implementation:** Rust  
@@ -43,6 +43,10 @@ omitted, the first fenced start now reacts with 👀 on the received message by 
 of sending threaded text. `[delivery].processing_start_ack = "message"` restores the generic
 threaded text, and an explicit literal `message` is always threaded text. A reaction failure
 never falls back to text. This revision adds no MCP tool, SQLite migration or HOST result.
+
+The owner authorized RELAY-008 as a narrowly scoped extension to the untrusted-content policy
+for specific host-authorized operations. Existing delivery, claim and completion contracts
+still apply. [Delegation contract](#55-host-authorized-session-delegation)
 
 ---
 
@@ -351,6 +355,8 @@ Use clear JSON Schemas, structured results, and stable error codes. The followin
 | `telegram_history` (new) | Opt-in read-only bounded history: `session_key`, optional `chat_id`, nonsecret `session_display_id`, `query`, `cursor`, `limit`. Observation never grants another session's claim. |
 | `telegram_get_attachment` (new) | Resolve an authorized retained opaque `attachment_handle` for the caller's `session_key`; lazily download to a confined private daemon-local path, with bounded byte count, expiry and display metadata. |
 | `telegram_guidance` (new) | No session required; return versioned, self-contained instructions and actual inventory plus nonsecret effective capabilities/limits. |
+| `telegram_grant_delegation` | With both local credentials, set or replace explicitly confirmed consent for a single existing session, allowed numeric chat and sender, workspace identifier, named actions and expiry. Return the generation and effective expiry. |
+| `telegram_revoke_delegation` | With both local credentials, immediately remove any consent for the selected session. Admit verified revocation when ordinary waits consume HTTP and legacy SDK request capacity. |
 
 The tools above have source implementations; execution and HOST evidence are recorded separately.
 History is disabled by default; downloads require explicitly configured private storage. Disabled
@@ -517,6 +523,41 @@ Limits contain nonsecret formatting, admission, network/wait, retention and file
 including configured budgets for disabled features. The implementation and owning policy are
 described in [architecture](../ARCHITECTURE.md#current-agent-guidance) and
 [agent policy](../AGENT_POLICY.md); source presence is not an executed validation claim.
+
+### 5.5 Host-authorized session delegation
+
+The trusted local host deliberately opts in and uses a separate operator-only MCP client
+on the loopback endpoint. Require the ordinary bearer and a distinct protected host
+credential. Keep the extra credential off model-callable connections. Both MCP revisions
+remove both credentials before SDK dispatch and carry verified host authority only in
+the current request. With delegation disabled, discovery reports the original tool
+inventory and a false capability, and direct delegation calls return unknown tool.
+With it enabled, both authenticated caller classes discover the implemented delegation
+schemas and a true capability. A call lacking verified host authority receives a
+structured denial. Discovery exposes no grants, identities or private configuration.
+
+The operator confirms a single existing Relay session, numeric allowlisted chat and
+sender, one host-mapped workspace, separately selected edit and local-commit permissions,
+and future expiry. Keep at most one grant per session and bound the total by the configured
+session limit. Cap expiry at the session expiry at issuance, clear grants on restart,
+and use checked durable generations that cannot repeat. Reclaim expired and retired
+consent in bounded batches. Revocation is immediate. Registration, resumption, history
+access, Telegram content and silence cannot issue or broaden a grant.
+
+For delegated effects, require trustworthy original top-level text from the confirmed
+sender and chat on a new routed send under the current grant. The Reply parent serves
+routing only. Forwarded or quoted content, on-behalf-of-chat and synthetic senders,
+attachments, captions, incomplete provenance, stale grants and shared observations
+cannot authorize effects. Telegram metadata cannot identify an unmarked manual copy.
+The host treats pasted examples, quotations and code as reference material and seeks
+a fresh standalone request when intent or originality is unclear. Relay must recheck the
+current claim, provenance and grant scope before admitting each approved effect. A local
+commit requires both separate consent and an explicit eligible request. The host enforces
+approvals, workspace confinement and repository rules. Relay never edits files or invokes
+Git. Consent delegates no push, shell execution, privilege escalation or bypass of checks.
+
+Grant and revoke controls are the initial implementation of this contract. Reply
+eligibility, effect admission and host recovery require the subsequent integration.
 
 ---
 
@@ -952,7 +993,7 @@ Consequences must be documented: Reply to a bot message after its route expires 
 - Keep Telegram bot token in `TELEGRAM_BOT_TOKEN` (or another protected secret source), never checked-in TOML or logs.
 - Require an explicit allowlist of Telegram user IDs and chat IDs. No public bot use by default.
 - Enforce file-root allowlists for agent-specified paths; do not allow reading secrets outside approved directories or following symlinks outside the root.
-- Treat all Telegram messages, captions, filenames, and file contents as **untrusted input** from the perspective of the agent. The bridge transports data; it does not execute shell commands from replies.
+- Treat Telegram messages, captions, filenames and file contents as **untrusted input**. Only the host-authorized flow in §5.5 can establish eligibility for a specific host effect. The bridge transports data and executes no shell commands from replies.
 - Use authenticated, opaque, unpredictable session handles; prevent one session from accidentally consuming another session's replies. A local shared bearer token alone does not create strong per-agent isolation; document the assumed trusted-local-client model.
 - Shared-history capture/reads require explicit opt-in, MCP authentication and current chat/user authorization. Shared content/display IDs never disclose other sessions' private credentials, fences or recovery handles and cannot authorize inbox mutation. Revalidate filters, cursors and attachment handles against current authorization/retention.
 - Limit request sizes, incoming Telegram payload parsing, message lengths (including the stricter 1,000-character outbound cap), attachment sizes, and concurrency. Enforce bounds instead of buffering unlimited data.

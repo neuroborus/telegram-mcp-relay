@@ -43,7 +43,12 @@ pub async fn run_until(
     let config = Config::load(config_path)?;
     let secrets = config.load_secrets()?;
     let telegram = TelegramClient::new(&config, &secrets.bot_token)?;
-    let app = Application::new(&config, telegram, secrets.auth_token.as_ref())?;
+    let app = Application::new(
+        &config,
+        telegram,
+        secrets.auth_token.as_ref(),
+        secrets.delegation_token.as_ref(),
+    )?;
     let listener = TcpListener::bind(config.server.listen)
         .await
         .map_err(|_| AppError::McpUnavailable)?;
@@ -66,6 +71,7 @@ impl Application {
         config: &Config,
         telegram: TelegramClient,
         auth: Option<&Secret>,
+        host_auth: Option<&Secret>,
     ) -> Result<Self, AppError> {
         let database = Arc::new(Mutex::new(Database::open_with_history(
             &config.storage,
@@ -81,7 +87,13 @@ impl Application {
         let polling = PollingService::new(database.clone(), telegram.clone(), config)?;
         let notices = NoticeService::new(database, telegram, config)?;
         let stop = CancellationToken::new();
-        let endpoint = McpEndpoint::new(config, auth, handler.clone(), stop.clone())?;
+        let endpoint = McpEndpoint::new_with_delegation(
+            config,
+            auth,
+            host_auth,
+            handler.clone(),
+            stop.clone(),
+        )?;
         Ok(Self {
             handler,
             endpoint,

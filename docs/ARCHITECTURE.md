@@ -6,7 +6,7 @@ The binary now loads one TOML path and runs the shared library composition on To
 current-thread runtime, with structured `tracing` diagnostics on stderr. It wires protected
 SQLite, the bounded Telegram client, text/document delivery, the shared protected MCP endpoint,
 one reply poller, typing, notices, retention/reclamation, opt-in history, authorized private
-downloads and read-only current guidance. The [public API reference](../README.md#public-tools-and-results)
+downloads, read-only current guidance and opt-in host delegation controls. The [public API reference](../README.md#public-tools-and-results)
 describes the actual DTOs, resources, errors and handle permissions. Startup and supervision are
 described under [runtime and ownership](#runtime-and-ownership), including graceful accepted-send
 draining after SIGINT/SIGTERM in the binary or host cancellation through the embedding API.
@@ -188,15 +188,16 @@ deadline. There is no global call timeout. Shutdown closes admission, connection
 body reads before draining accepted work. Stalled clients cannot extend that drain.
 
 Under saturated calls, a reserved HTTP slot admits registration, inbox, processing inactivity
-and reconciliation, acknowledgment, resource reads, ping, cancellation/initialized notifications
-and legacy DELETE. A processing call with `active=true` moves from that slot to a separate
+and reconciliation, acknowledgment, verified host revocation and legacy initialization,
+resource reads, ping, cancellation/initialized notifications and legacy DELETE.
+A processing call with `active=true` moves from that slot to a separate
 bounded slot as soon as its body is classified, so recovery remains available while Telegram
 delivery is pending. Admission uses the bounded parsed body. Sends, asks, waits and subscription
 streams cannot use either fallback slot. Authentication, metadata, body limits, safe errors and
 shutdown cancellation still apply.
 
-Correlation uses fresh random IDs, never client-supplied IDs. Authorization, proxy authorization,
-cookies and client correlation headers are removed before SDK dispatch. HTTP rejection text is
+Correlation uses fresh random IDs, never client-supplied IDs. Authorization, the host token,
+proxy authorization, cookies and client correlation headers are removed before SDK dispatch. HTTP rejection text is
 static; JSON-RPC failures retain codes, IDs and structured negotiation data with safe messages.
 Binary diagnostics suppress rmcp targets, whose upstream logs can contain raw metadata;
 library embedders must retain this filter. The accepted
@@ -216,6 +217,9 @@ Transport admission and outstanding request/stream admission each use
 `limits.concurrent_requests`, independently of HTTP response admission. One additional
 notification slot allows cancellation under request pressure. Saturation fails immediately;
 admission remains charged while workers retire or SDK contexts outlive an HTTP body.
+One additional legacy transport slot is reserved for initialization with verified host
+credentials. It follows the same transport retirement rules and shares the existing work and
+notification budgets.
 Every session's SDK queues have capacity `clamp(concurrent_requests, 2, 16)`. Completed
 request channels are removed after terminal delivery (or SDK cancellation), SDK context
 release and response stream EOF/drop. Retaining a completed stream does not retain admission.
@@ -244,6 +248,36 @@ Accepted outbound sends retain their existing bounded completion/bookkeeping pat
 drain. SDK service response draining
 can add its existing grace period; no short deadline aborts admitted sends. The accepted
 composition C6 covers the original synthetic adapter regressions for these ownership rules.
+
+### Trusted host delegation controls
+
+The loopback MCP endpoint verifies the ordinary bearer before checking the separate
+`X-Relay-Host-Token` header. Both credentials are stripped. The verified authority marker
+travels in the HTTP request parts that rmcp provides to the individual call on either
+revision. It never becomes a legacy session or peer attribute. Request body or metadata
+fields cannot supply the marker. Verified revoke calls can use HTTP and legacy SDK recovery
+admission during ordinary wait saturation. Grant calls use ordinary admission.
+A verified legacy initialize without a session ID can enter the HTTP recovery lane and use
+the reserved legacy transport slot, so a separate operator client can connect while the
+ordinary slots are occupied. The reservation affects transport creation only. A later
+privileged call still requires both credentials on that request.
+
+The handler uses one tool catalog for SDK lookup, listing and guidance. The opt-in controls
+grant or remove consent for an existing Relay application session after validation of the
+numeric chat and sender allowlists, the opaque workspace identifier, explicit permissions
+and expiry. Session registration, replies, claims and shared history confer no consent.
+Relay delegates workspace identity mapping to the host. The current controls store consent
+for later provenance and effect-admission steps.
+
+The shared SQLite guard serializes grants, revocation and cleanup. An indexed, connection-local
+temporary table in memory holds at most one grant per session, bounded by the configured
+session limit. Each grant expires no later than its session expiry at issuance, even if the
+session later resumes. Revocation deletes its row, bounded cleanup reclaims expired and
+retired-session state, and restarting clears every active grant. A checked durable
+generation counter prevents reuse on replacement or restart. Exhaustion denies issuance
+without changing the existing grant. Revocation removes the grant present at execution.
+Operators serialize consent changes and establish retirement of any uncertain earlier grant
+request before relying on revocation.
 
 ## MCP registration and outbound tools
 
@@ -608,6 +642,9 @@ Existing processing replies retain their first start and leave both columns null
 column holds the attempted payload: the literal text body before Relay adds the title and
 project header, or 👀 for a reaction. There is no kind column or migration; existing
 attempted and sent rows are unchanged.
+Version 13 adds the persistent delegation generation counter to the singleton cursor row.
+Normal Telegram cursor updates leave it intact. The migration preserves existing session,
+route and reply state and initializes no active grants.
 Before a schema upgrade, Relay disables foreign-key actions for SQLite's parent-table rebuild
 procedure. It checks all foreign keys before commit and restores enforcement after success or
 rollback. Capacity or DDL failures roll back all changes.
@@ -636,7 +673,8 @@ or live Telegram behavior is implied by the pinned dependency verification.
 ## Retention cleanup
 
 `Database::cleanup_batch` uses one immediate transaction to delete at most 100 expired rows
-from each of replies, acknowledgment receipts, notice attempts, update dispositions and routes.
+per table, including replies, acknowledgment receipts, notice attempts, update dispositions,
+routes and active delegation records.
 It then examines at most 100 expired sessions after expired child batches have drained.
 Expiry-index scans and a session `(expires_at, session_key)` cursor bound candidate selection;
 protected sessions cannot stall later candidates. Failed transactions advance no sweep cursor
@@ -1031,7 +1069,8 @@ Version 5 describes strict Markdown, explicit plain mode and the compatible nati
 path. Version 6 integrates those rules with examples for reply intent, file approval,
 first-start acknowledgment and recovery. Version 7 names the configured start default (👀
 reaction or threaded text), the explicit text override, failure without fallback and
-`start_acknowledgment_kind`. The HOST observations below cover version 1.
+`start_acknowledgment_kind`. Version 8 adds the effective delegation capability, operator
+guidance and both consent controls when enabled. The HOST observations below cover version 1.
 Standard rmcp 3.8.0 `ServerConfig` instructions expose a compact policy before tools through
 legacy initialization and modern discovery.
 They fit 500 Unicode scalars and 512 UTF-16 units.

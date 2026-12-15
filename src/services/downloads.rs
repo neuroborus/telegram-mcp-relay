@@ -86,6 +86,7 @@ impl DownloadStore {
             &config.storage,
             [
                 config.server.auth_token_file.as_deref(),
+                config.server.delegation_token_file.as_deref(),
                 config.telegram.bot_token_file.as_deref(),
             ],
         )?;

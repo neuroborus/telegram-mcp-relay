@@ -129,7 +129,7 @@ pub(super) struct RegistryPolicy {
     pub(super) session_ttl_ms: i64,
     route_ttl_ms: i64,
     pub(super) reply_ttl_ms: i64,
-    sessions: u32,
+    pub(super) sessions: u32,
     routes: u32,
     pub(super) metadata_bytes: u64,
     pub(super) inbox_items: u32,

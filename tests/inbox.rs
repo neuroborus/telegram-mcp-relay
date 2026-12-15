@@ -343,7 +343,8 @@ fn v11_processing_reply_never_acquires_a_start_attempt_after_migration() {
     drop(db);
     let sql = fixture.sql();
     sql.execute_batch(
-        "ALTER TABLE replies DROP COLUMN start_ack_text;
+        "ALTER TABLE telegram_cursor DROP COLUMN delegation_generation;
+        ALTER TABLE replies DROP COLUMN start_ack_text;
          ALTER TABLE replies DROP COLUMN start_ack_state;
          UPDATE replies SET state = 'processing', processing_started_at = 2001,
              claim_expires_at = NULL;
@@ -351,7 +352,7 @@ fn v11_processing_reply_never_acquires_a_start_attempt_after_migration() {
     )
     .unwrap();
     let mut db = fixture.open();
-    assert_eq!(db.schema_version().unwrap(), 12);
+    assert_eq!(db.schema_version().unwrap(), 13);
     // An existing start must remain recoverable even if the current header leaves
     // too little room for the default acknowledgment.
     let title = format!("a{}", "\u{301}".repeat(980));

@@ -38,6 +38,23 @@ It creates 64 hex characters from 32 OS-random bytes with exclusive mode-0600 cr
 synced write. Existing files are validated, never overwritten/repaired; failed writes may leave
 an incomplete private file requiring operator removal. No parent directories are auto-created.
 
+## Session delegation
+
+`server.delegation_token_file` is omitted by default. Set it to an absolute path or a path
+beginning with `~/` to enable the grant and revoke tools. The ordinary MCP bearer must also
+be configured. Generate an independent random value and provision it in a protected
+secret file owned by the daemon's effective user, using the Unix requirements and bearer
+alphabet above.
+Relay requires the two values to differ and never generates or repairs the host secret.
+
+Keep the host secret outside outbound exports, private download roots and any local Bot API
+root. Startup checks export separation against resolved paths and mount aliases on Linux.
+Keep configuration, directories and mounts under trusted local control. Store the extra
+credential only in the daemon and the separate operator-only MCP client. The ordinary
+bearer stays sufficient for model-callable connections, which must have no access to the
+host secret file or the operator client's headers.
+[Operator consent, expiry and revocation](../README.md#operator-only-session-delegation)
+
 ## Telegram Bot API upstream
 
 | `[telegram]` setting | Default | Accepted values |
@@ -47,7 +64,7 @@ an incomplete private file requiring operator removal. No parent directories are
 | `local_bot_api_files_root` | Omitted | Required in local mode. Use an absolute, dedicated upstream working directory. Initial `~/` expands against the daemon's HOME. |
 
 Cloud mode requires both local keys to be omitted. The upstream working directory must be
-separate from `downloads.roots`, `files.allowed_roots`, `storage.path` and both configured
+separate from `downloads.roots`, `files.allowed_roots`, `storage.path` and all configured
 secret files. Relay checks expanded paths when parsing. At startup it resolves existing path
 prefixes, compares filesystem device and inode, and reads `/proc/self/mountinfo` to detect aliases
 through nested bind mounts. Startup ignores namespace files when comparing backing directories

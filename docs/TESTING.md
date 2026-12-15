@@ -359,6 +359,20 @@ execution at `e3c7fab`. Version 7 adds assertions that guidance names the config
 acknowledgment in each mode; the same record covers their execution at `51231f9`.
 Source inspection does not establish named-client, live Telegram, host concurrency or idle wake.
 
+## Host delegation control regressions
+
+The [MCP fixtures](../src/routes/delegation.rs) cover opt-in and disabled discovery, typed
+schemas and guidance version 8 over both revisions. Direct calls skip guidance and exercise
+both credentials, out-of-scope requests and the ordinary call immediately after a privileged
+call on a reused legacy session. A held waiter saturates ordinary admission while a separate
+legacy operator client initializes through the single reserved transport slot and revokes.
+Both revisions exercise revocation while the waiter remains active.
+The [storage fixtures](../src/repositories.rs) cover replacement,
+expiry and retirement, restart, nonreusing generations and exhaustion. [Configuration
+tests](../src/config/tests.rs) protect secret separation and file permissions. These source
+fixtures require their own FINALIZE evidence. They exercise consent controls with synthetic
+IDs and do not establish delegated reply eligibility or host effects.
+
 ## Interaction rules acceptance
 
 | Evidence | Status and scope |

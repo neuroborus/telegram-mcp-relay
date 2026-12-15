@@ -77,6 +77,8 @@ argument; it is not part of the field name. Examples below show tool arguments, 
 | `telegram_ack` | `session_key`, `reply_id`, `claim_token` | `{reply_id, acknowledged: true}` after successful handling; identical valid-token retries are idempotent within receipt retention |
 | `telegram_history` | `session_key`, `chat_id?`, `session_display_id?`, `query?`, `cursor?`, `limit?` | `{messages: [HistoryMessage], next_cursor, scan_incomplete, coverage: HistoryCoverage}`; cursor is nullable; observational, authenticated opt-in |
 | `telegram_get_attachment` | `session_key`, `attachment_handle` | `{attachment: HistoryAttachment, download_id, path, file_identity: {device, inode}, size_bytes, expires_at}`; checked private download, with actual bytes and daemon-local identity |
+| `telegram_grant_delegation` | `session_key`, `chat_id`, `sender_user_id`, `workspace_id`, `edit_files`, `local_commit`, `expires_at` | `{generation, expires_at}`; sets or replaces consent. Requires the opt-in host credential and ordinary bearer. |
+| `telegram_revoke_delegation` | `session_key` | `{revoked}`; `true` if a grant was removed. Requires the opt-in host credential and ordinary bearer. |
 
 `SendResult` always includes `telegram_chat_id` and `outbound_message_id`. Omit
 `wait_for_reply` for the original two-field response. Explicit `false` returns
@@ -102,11 +104,11 @@ session keys, fences, raw Telegram file IDs and file bytes. Own-reply `attachmen
 remains legacy-compatible JSON; use the additive safe `attachments` handles for downloads,
 never adapter identifiers from that metadata.
 
-`GuidanceResult` contains `version` (currently 6), `tools: [{name, description}]`,
+`GuidanceResult` contains `version` (currently 8), `tools: [{name, description}]`,
 `capabilities`, `limits` and `instructions: [string]`. The tools match actual registration;
 full schemas come from `tools/list`. Capabilities include `protocols: [{version,
 resource_subscriptions}]`, `wait_enabled`, `history_enabled`, `attachment_downloads_enabled`,
-`typing_enabled`, `guidance_handshake_required: false`, `host_concurrency_known: false` and
+`typing_enabled`, `delegation_enabled`, `guidance_handshake_required: false`, `host_concurrency_known: false` and
 `idle_host_wake_guaranteed: false`. No credentials, configured paths or allowlist IDs are disclosed.
 Standard server-wide instructions are also available before any tool call, in legacy
 2025-06-18 initialization and modern 2026-07-28 discovery. They summarize the policy in at
@@ -120,6 +122,39 @@ Configured limits remain visible when a capability is disabled:
 | Time | `wait_timeout_seconds`, `text_send_network_seconds`, `upload_network_seconds`, `claim_lease_seconds`, `typing_max_seconds`, `transport_idle_seconds`, `transport_abandon_seconds` |
 | Files | `upload_bytes`, `download_bytes`, `download_concurrency`, `download_total_bytes`, `download_files`, `download_timeout_seconds`, `download_retention_seconds` |
 | Retention and history | `reply_retention_days`, `route_retention_days`, `history_retention_days`, `history_page_limit`, `history_response_bytes` |
+
+### Operator-only session delegation
+
+1. Enable delegation and open a separate local MCP client under operator control.
+   Configure the ordinary bearer and the
+   `X-Relay-Host-Token` header from protected storage. Keep that header and its value out of
+   model-callable connections, prompts, logs and command-line arguments. Send the credentials on
+   each privileged request even when reusing a legacy MCP transport session. On legacy MCP,
+   include both credentials on `initialize` to use the reserved operator transport slot, and
+   close the transport when finished so the slot can be reclaimed.
+   [Credential configuration](docs/CONFIGURATION.md#session-delegation)
+2. Select a current Relay application session from its privately saved `session_key`. Select one
+   host-owned workspace and bind it to a stable `workspace_id` on the host. Use 1–64 ASCII
+   letters, digits, periods, underscores or hyphens, beginning with a letter or digit. Keep the
+   actual workspace path and confinement on the host.
+3. Confirm the numeric allowed Telegram `chat_id` and `sender_user_id`, whether to allow file
+   edits and whether to allow local commits, and a future expiry in Unix milliseconds. Pass
+   both explicit booleans with at least one set to `true`. Relay returns the effective expiry,
+   capped at issuance by the session expiry, and a new generation. Renewing or replacing
+   consent requires another operator grant. Ordinary registration cannot renew it.
+4. Serialize grant and revoke calls for the session. To end consent, stop issuing grants and
+   call `telegram_revoke_delegation` with the session key after earlier grant requests have
+   retired. The result reports whether that call removed a grant. If a grant response was
+   lost, establish that the earlier request can no longer execute before relying on revocation.
+   A client disconnect alone can leave a grant request in flight. If you cannot establish
+   retirement, keep grant issuance stopped and restart Relay to retire the old requests and
+   clear consent.
+
+Both MCP revisions expose these tools to every authenticated caller only when configured.
+Discovery shows the schemas and capability flag. Ordinary calls receive
+`DELEGATION_FORBIDDEN` when enabled, and direct calls receive the existing unknown-tool error
+when disabled. These controls store consent. Reply eligibility and effect admission are
+separate implementation steps.
 
 ## Interaction rules and compatibility
 
@@ -145,7 +180,7 @@ the agent or its host.
 | Sends without opting in to waiting | Omit `wait_for_reply` for the original two-field result. Explicit `false` adds `status: "disabled"`. Use the returned ID with `telegram_wait` when a reply is needed. |
 | Uses ask or separate wait | Result shapes are preserved. With waiting disabled, ask reports `sent` and a separate wait reports `disabled` after target validation. |
 | Starts processing without `message` | The first successful transition now reacts with 👀 by default and adds `start_acknowledgment_kind: "reaction"` without `outbound_message_id`. Set `delivery.processing_start_ack = "message"` to keep the threaded text and its existing result fields. Repeated starts and reconciliation send no additional acknowledgment. Explicit completion still uses `telegram_ack`. |
-| Uses either supported MCP revision | Both provide the eleven-tool catalog and publish the current instructions before tool calls. Modern supports resource subscriptions and includes `resultType: "complete"` in completed tool results. Legacy supports tool calls and resource reads and omits the result tag. |
+| Uses either supported MCP revision | Both provide the configured tool catalog and publish the current instructions before tool calls. Modern supports resource subscriptions and includes `resultType: "complete"` in completed tool results. Legacy supports tool calls and resource reads and omits the result tag. |
 
 ## Resources, events and handle permissions
 
@@ -434,6 +469,7 @@ dispatch; an expired legacy transport needs fresh initialization. See [transport
 | `CLAIM_INVALID` | Fence absent, stale or expired; reconcile durable ownership/effects before acquiring or acting on work. |
 | `WAIT_TARGET_INVALID`, `WAIT_CAPACITY`, `SEND_CAPACITY`, `ROUTE_PENDING`, `ROUTE_CONFLICT` | Invalid target, bounded admission or route bookkeeping conflict; recover through durable state, without automatically resending. |
 | `HISTORY_DISABLED`, `HISTORY_FORBIDDEN`, `HISTORY_CURSOR_INVALID`, `HISTORY_RESPONSE_TOO_LARGE` | Respect opt-in/current authorization; restart a query after cursor failure; operator review is needed if a record cannot fit the response budget. |
+| `DELEGATION_FORBIDDEN` | A verified operator-only request and a scope within the Telegram allowlists are required. Keep the host credential off ordinary client connections. |
 | `TELEGRAM_UNAVAILABLE`, `TELEGRAM_TIMEOUT`, `TELEGRAM_RESPONSE_TOO_LARGE`, `TELEGRAM_RESPONSE_INVALID`, `TELEGRAM_REJECTED` | Safe transport/deadline/response/rejection categories; no upstream descriptions or token-bearing URLs. Rejection details contain `telegram_code`, nullable `retry_after_seconds`. A definitive rejection differs from uncertain delivery. |
 | `TELEGRAM_DELIVERY_UNCERTAIN`, `SEND_BOOKKEEPING_FAILED`, `ASK_WAIT_FAILED` | Delivery may have happened, acceptance lost route bookkeeping, or a committed ask failed while waiting. **Never automatically resend.** `ASK_WAIT_FAILED` details preserve `telegram_chat_id`, `outbound_message_id` for inbox/wait recovery. Lost responses/cancellation can also hide success. |
 | `SEND_WAIT_FAILED` | Telegram accepted the text or file and Relay saved the route. Call `telegram_wait` with the saved `outbound_message_id` in `details` using the same session. Do not resend. Use `telegram_inbox` on resume. |

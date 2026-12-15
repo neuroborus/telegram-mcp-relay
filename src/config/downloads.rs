@@ -59,7 +59,7 @@ impl Downloads {
         backend: BotApi,
         files: &Files,
         storage: &Storage,
-        secrets: [Option<&Path>; 2],
+        secrets: [Option<&Path>; 3],
     ) -> Result<(), AppError> {
         self.validate(backend)?;
         for root in &mut self.roots {

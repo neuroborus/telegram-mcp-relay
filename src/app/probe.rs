@@ -25,6 +25,7 @@ pub async fn run_until(
         || config.telegram.bot_token_file.is_some()
         || config.server.auth_token_env.is_some()
         || config.server.auth_token_file.is_some()
+        || config.server.delegation_enabled()
         || config.server.create_auth_token_file
     {
         return Err(AppError::InvalidConfig("probe credential sources"));
@@ -35,7 +36,7 @@ pub async fn run_until(
         return Err(AppError::InvalidConfig("probe listener"));
     }
     let telegram = TelegramClient::for_probe(config, mock_address)?;
-    Application::new(config, telegram, None)?
+    Application::new(config, telegram, None, None)?
         .serve_ready(listener, shutdown, Some(ready))
         .await
 }

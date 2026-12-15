@@ -5,6 +5,7 @@ listen = "127.0.0.1:8765"
 # auth_token_env = "TELEGRAM_MCP_AUTH_TOKEN"
 # auth_token_file = "~/.config/telegram-mcp-relay/bearer.token"
 # create_auth_token_file = true # requires an existing private parent directory
+# delegation_token_file = "~/.config/telegram-mcp-relay/host.token" # operator-only opt-in, requires the ordinary bearer
 
 [telegram]
 bot_token_env = "TELEGRAM_BOT_TOKEN"

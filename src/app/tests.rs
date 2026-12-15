@@ -82,7 +82,7 @@ impl Fixture {
     }
 
     fn start_authenticated(&mut self, client: TelegramClient, auth: Option<&Secret>) -> Running {
-        let app = Application::new(&self.config, client, auth).unwrap();
+        let app = Application::new(&self.config, client, auth, None).unwrap();
         let retired = app.stop.clone();
         let listener = self.listener.take().unwrap();
         let stop = CancellationToken::new();
@@ -449,7 +449,7 @@ async fn composition_cleans_before_polling_and_shares_send_ingress_and_typing() 
 async fn startup_failure_accepts_no_mcp_and_starts_no_telegram_work() {
     let mut fixture = Fixture::new().await;
     let mut mock = Mock::new(&fixture.config).await;
-    let app = Application::new(&fixture.config, mock.client.clone(), None).unwrap();
+    let app = Application::new(&fixture.config, mock.client.clone(), None, None).unwrap();
     let lock = rusqlite::Connection::open(&fixture.config.storage.path).unwrap();
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     let listener = fixture.listener.take().unwrap();
